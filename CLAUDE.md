@@ -270,21 +270,26 @@ cgc-bin이 해당 키를 자유변수로 분류해 클로저 env에 추가한다
 
 ## 🌐 HTTP 클라이언트 API (outbound)
 
-> 2026-06-14 추가. 기존엔 서버만 있었음. 순수 C 소켓, libcurl·Node 무의존.
+> `http_get`/`http-get` 등은 `runtime/http_client.c`(libcurl)로 간다. **HTTP·HTTPS 둘 다 된다.**
+> (2026-12-13 확인. 예전 문서의 "순수 C 소켓, HTTPS 미지원"은 `runtime/http.c`의 `fl_http_get` 이야기이고,
+> 현재 cgc의 `http_get`은 그 함수를 부르지 않는다.) 빌드에 libcurl 헤더(`libcurl-devel`)가 필요하다.
 
 ```lisp
-;; GET — 응답 본문을 문자열로 반환 (실패 시 nil)
-(let [[$body (http_get "http://localhost:18080/api")]]
-  (if (nil? $body) (println "요청 실패") (println $body)))
+;; 반환값은 맵: {"status" 200 "body" "..." "headers" {...}}
+;; 실패 시 {"status" 0 "body" "" "error" "설명"}
+(let [[$r (http_get "https://example.com/")]]
+  (if (= (http_status $r) 200)
+    (println (http_body $r))
+    (println (str "요청 실패: " (get $r "error")))))
+
+(http_post_h "https://host/api" (json_stringify {"a" 1}) {"Content-Type" "application/json"})
 ```
 
-- **HTTP 전용 — HTTPS(TLS) 미지원.** `https://` 주면 nil + 진단.
-- **실패 시 nil을 반환하되, 원인을 stderr에 항상 출력**한다 (FL_DEBUG 무관):
-  `[http-get] 연결 실패 localhost:19999 (후보 2개 시도) — Connection refused`
-  진단을 끄려면 환경변수 `FL_HTTP_QUIET=1`.
-- `localhost`가 IPv6 `::1`로 해석돼도 IPv4로 자동 fallback (getaddrinfo 순회).
-- cgc-bin에 예약된 빌트인: `http_get` / `http_get_headers` / `http_post` / `http_post_headers`
-  (현재 런타임 구현은 `http_get`).
+- **TLS 인증서 검증은 기본으로 켜져 있다** (VERIFYPEER=1, VERIFYHOST=2).
+  자가서명 서버에 붙어야 할 때만 환경변수 `FL_HTTP_INSECURE=1`로 끈다.
+  (이전 런타임은 검증을 항상 껐다 — 자가서명 인증서도 200으로 통과.)
+- 함수: `http_get` / `http_get_h` / `http_post` / `http_post_h` / `http_put` / `http_del` / `http_patch` / `http_req`,
+  결과 읽기 `http_status` / `http_body` / `http_ok_p`.
 
 ---
 

@@ -18,6 +18,12 @@
 #include <stdlib.h>
 #include <pthread.h>
 
+/* ── TLS 인증서 검증: 기본 켬. FL_HTTP_INSECURE=1 일 때만 끈다(자가서명 서버용) ── */
+static int fx_http_insecure(void) {
+    const char* v = getenv("FL_HTTP_INSECURE");
+    return v != NULL && strcmp(v, "1") == 0;
+}
+
 /* ── curl 응답 버퍼 ── */
 typedef struct {
     char*  data;
@@ -128,7 +134,13 @@ static FLValue fx_http_exec(const char* method, const char* url,
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);  /* 자가서명 허용 */
+    if (fx_http_insecure()) {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
+    } else {
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    }
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "fx-http-client/1.0");
 
     /* 메서드별 설정 */
