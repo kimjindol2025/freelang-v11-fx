@@ -966,16 +966,12 @@ static void pool_shutdown(int timeout_sec) {
 }
 
 /* ─── listen 주소 ───
-   환경변수 FL_HTTP_HOST (IPv4 숫자 주소)에만 bind. 없거나 비면 0.0.0.0.
-   값이 잘못되면 0.0.0.0 으로 넓히지 않고 서버를 띄우지 않는다.
+   기본은 127.0.0.1. 다른 기기에서 직접 받아야 하면 FL_HTTP_HOST=0.0.0.0
+   (또는 특정 IPv4 숫자 주소). 값이 잘못되면 서버를 띄우지 않는다.
 ─────────────────── */
 static int http_listen_addr(struct in_addr* out, const char** text) {
     const char* host = getenv("FL_HTTP_HOST");
-    if (!host || !*host) {
-        out->s_addr = INADDR_ANY;
-        *text = "0.0.0.0";
-        return 1;
-    }
+    if (!host || !*host) host = "127.0.0.1";
     if (inet_pton(AF_INET, host, out) != 1) {
         fprintf(stderr, "[http] FL_HTTP_HOST 가 IPv4 주소가 아님: %s\n", host);
         return 0;
