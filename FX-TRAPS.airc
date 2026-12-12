@@ -360,8 +360,9 @@
   safe_pattern: (loop [$i 0 $acc 0] (if (< $i $n) (recur (+ $i 1) (+ $acc 1)) $acc))
   reproduction: tests/depth-probe.fl (MODE=plain|loop, DEPTH=n)
   lint_detectable: false
+  observed_2026_12_13_recheck: ⚠️ 종료 코드가 위 observed 와 다름. stage3(fafdf9a) 로 depth-probe 를 다시 빌드해 PowerShell 에서 실행: 18,000 정상, 19,000·20,000·100,000 은 출력 없이 exit 0xC0000005 (3회 반복 동일, 0xC00000FD 아님). MSYS bash 에서 실행하면 같은 경우에 EXIT=0 으로 보여 종료 코드로는 실패를 알 수 없음. loop/recur 10,000,000 정상. 한계는 18,000~19,000 사이 (더 좁히지 않음)
   observed_linux_2026_12_13: Linux x86_64(191, ulimit -s 8192)에서 같은 프로브: 261,500 단계 20/20 정상, 261,700 19/20, 261,900 2/20, 262,000 이상 0/20. 죽을 때 exit 139(SIGSEGV), 출력 없음. loop/recur 10,000,000 회 정상
-  verification_status: verified (Windows 기본 스택 1MB: 약 1.9만, Linux 기본 스택 8MB: 약 26.2만. 한계는 스택 크기에 따라 다르다)
+  verification_status: verified (Windows 기본 스택 1MB: 18,000~19,000 사이, Linux 기본 스택 8MB: 약 26.2만. 한계는 스택 크기에 따라 다르다)
 
 ;; ─────────────────────── LOCKS ───────────────────────
 ;; 금지/필수 규칙. trap 보다 강하게, "하지 마라/반드시 하라".
