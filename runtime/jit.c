@@ -170,7 +170,15 @@ static inline void emit_neg_rdx(Emitter* e) {
 }
 
 /* ── JIT 함수 타입 ── */
+/* 생성 코드는 System V AMD64 ABI(RDI/RSI/RDX, RAX:RDX 반환)를 가정한다.
+ * Windows x64(MSYS2/Cygwin 포함)의 기본 호출 규약은 Microsoft x64라서
+ * 그대로 부르면 segfault → 함수 포인터 타입에 sysv_abi를 붙여 맞춘다. */
+#if defined(__x86_64__) && (defined(_WIN64) || defined(__CYGWIN__))
+#define FL_JIT_WIN64 1
+typedef FLValue (__attribute__((sysv_abi)) *JITFn)(FLClosure* self, int argc, FLValue* argv);
+#else
 typedef FLValue (*JITFn)(FLClosure* self, int argc, FLValue* argv);
+#endif
 
 /* ── JIT 패턴 빌더 ── */
 
@@ -335,6 +343,9 @@ FLValue fl_jit_probe_const(FLClosure* self, int argc, FLValue* argv) {
     JITMeta* meta = (JITMeta*)(uintptr_t)((int64_t)self->env[0].i);
     if (!meta) return fl_nil();
     meta->call_count++;
+#ifndef FL_JIT_WIN64
+    /* Windows에서는 건너뜀: self->call은 일반 C 코드(MS x64 규약)가 부르므로
+     * SysV JIT 코드를 넣을 수 없다 → C 경로를 유지한다. */
     if (meta->call_count >= FL_JIT_THRESHOLD && !meta->jit_compiled) {
         JITFn fn = jit_build_const_int(meta->jit_const);
         if (fn) {
@@ -344,6 +355,7 @@ FLValue fl_jit_probe_const(FLClosure* self, int argc, FLValue* argv) {
                    (long long)meta->jit_const, meta->call_count);
         }
     }
+#endif
     return fl_int(meta->jit_const);
 }
 
