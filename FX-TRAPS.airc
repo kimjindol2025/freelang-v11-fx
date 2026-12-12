@@ -15,19 +15,21 @@
 @meta
   version: 2.1
   created: 2026-06-16
-  updated: 2026-06-26
+  updated: 2026-12-13
   source_of_truth: true
   node_priority: [trap, lock, decision, fact]
   consumers: [fl-lint.sh, runtime-fix-priority, worker-handoff]
   required_fields_trap: [id, type, claimed, observed, risk, rule, lint_detectable, reproduction, verification_status]
-  trap_count: 27
+  trap_count: 29  ;; 2026-12-13 에 trap-string-interpolation, trap-recursion-depth 추가 (27 → 29)
   verified_count: 3
   unverified_count: 24
   unverified_stdlib: verified-stdlib.md
   maturation_phase: phase1_partial (3/27 verified)
   next_phases: [phase1b=comprehensive-v11-audit, phase2=cgc-isolated-test, phase3=stdlib-fixes, phase4=cgc-http-remap]
-  last_verification: 2026-06-26 by claude
+  last_verification: 2026-12-13 by claude (Windows/MSYS2 gcc 16, cgc-main.fl @ fafdf9a, 프로브: tests/trap-verify.fl, tests/depth-probe.fl)
   verification_method: direct-execution + reproduction
+  ;; 2026-12-13 실행 결과는 각 항목의 observed_2026_12_13 에 적었다. 그 줄이 없는 항목은 이번에 확인 안 함.
+  ;; Linux/aarch64 노드는 이번에 확인 안 함.
 
 ;; ─────────────────────── TRAPS ───────────────────────
 ;; 우선순위 최상위. "이렇게 하면 조용히 깨진다"의 목록.
@@ -44,6 +46,7 @@
   safe_pattern: (defn f [] (do (a) (b) (c)))
   lint_detectable: true
   verification_status: cgc-only (v11에서는 거짓)
+  observed_2026_12_13: ❌ 현재 cgc에서 거짓. do 없이 swap! 3개를 둔 defn → hits=111 (세 식 모두 실행). (do ...)로 감싸도 무해하지만 필수 아님
 
 @trap
   id: trap-count-type
@@ -56,6 +59,7 @@
   safe_pattern: (get (sqlite_one db "SELECT COUNT(*) AS c FROM t") "c")
   lint_detectable: true
   verification_status: unverified-cgc
+  observed_2026_12_13: ❌ 현재 cgc에서 거짓. (count [1 2 3]) → 3, (count "abcd") → 4. 빌드·실행 정상 (구 aarch64 설치본 cgc는 확인 안 함)
 
 @trap
   id: trap-kebab-symbol
@@ -76,6 +80,7 @@
   rule: if 에 직접 쓰지 말고 명시적으로 1 과 비교한다
   safe_pattern: (if (= (str_includes x y) 1) ...)
   lint_detectable: true
+  observed_2026_12_13: ❌ 현재 cgc에서 거짓이고, 위 safe_pattern 은 이제 틀림. str_includes 는 true/false 를 반환한다. (if (str_includes ...)) 는 정상 동작하고, (= (str_includes "carwash" "wash") 1) 은 false → 위 패턴을 따르면 항상 거짓 분기로 간다. 새 규칙: (if (str_includes x y) ...) 를 그대로 쓴다
 
 @trap
   id: trap-throw-invalid-initializer
@@ -146,6 +151,7 @@
   rule: 파라미터를 atom 에 저장 후 deref, 또는 fxb_ 패턴 회피. (BUG-04 로 cgc 수정 진행 중)
   safe_pattern: (define $a (atom v)) ... (let [$m @$a] ...)
   lint_detectable: false
+  observed_2026_12_13: ❌ 현재 cgc에서 거짓. defn 파라미터가 fn 안에서 정상 캡처됨: ((adder 5) 10) → 15, map 안 → ["#a","#b"], reduce 안 → 32. (CLAUDE.md 2-b 의 "map 키 이름 = 변수명" 충돌은 확인 안 함)
 
 @trap
   id: trap-mariadb-count-float
@@ -329,6 +335,33 @@
   scope: unverified-v11  ;; 재현 불가능, cgc는 top-level defn 방식으로 미검증
   verification_status: false (v11에서 재현 불가)
 
+;; ─────────── TRAPS 추가 (2026-12-13 Windows 네이티브 실측) ───────────
+
+@trap
+  id: trap-string-interpolation
+  type: trap
+  claimed: "#{$x}" / "${x}" 문자열 보간을 쓸 수 있다
+  observed: (fafdf9a 이전) 보간 이름의 $ 가 C 식별자로 그대로 나가 gcc 컴파일 실패. 클로저 캡처에도 잡히지 않음. 인터프리터는 같은 코드에서 "#fx" 를 출력
+  status: ✅ 수정됨 (2026-12-13, fafdf9a) — 파서가 (str ...) 호출로 바꾼다. 중괄호 안이 변수 이름이 아니면(${a.b} 등 HTML 안 JS) 글자 그대로 둔다
+  risk: (fafdf9a 이전 cgc) 빌드 실패
+  rule: fafdf9a 이후 cgc 에서는 자유롭게 사용. 이전 cgc-bin 을 쓰는 노드에서는 (str ...) 로 잇는다
+  safe_pattern: "안녕 #{$name}"  ;; 또는 (str "안녕 " $name)
+  reproduction: tests/interp-test.fl — 8개 경우(클로저, loop/recur, JS 템플릿 보존 포함) 기대값과 일치
+  lint_detectable: true
+  verification_status: verified-fixed (Windows/MSYS2). Linux 확인 안 함
+
+@trap
+  id: trap-recursion-depth
+  type: trap
+  claimed: 재귀 함수는 깊이에 상관없이 동작한다 (TCO)
+  observed: 일반 자기 재귀에는 TCO 가 없다. Windows 네이티브 exe 에서 (+ 1 (down (- n 1))) 형태가 18,000 단계는 정상, 20,000 단계에서 스택 오버플로(exit 0xC00000FD)로 종료. 이때 버퍼에 남은 stdout 출력도 사라짐. loop/recur 는 10,000,000 회도 정상
+  risk: 리스트·트리 재귀 처리가 입력 크기에 따라 출력 없이 프로세스 종료
+  rule: 깊이가 입력 크기에 비례하는 반복은 loop/recur 로 쓴다
+  safe_pattern: (loop [$i 0 $acc 0] (if (< $i $n) (recur (+ $i 1) (+ $acc 1)) $acc))
+  reproduction: tests/depth-probe.fl (MODE=plain|loop, DEPTH=n)
+  lint_detectable: false
+  verification_status: verified (Windows 기본 스택 1MB 기준). Linux 한계치는 확인 안 함 (기본 스택 8MB라 더 깊을 것으로 추정, 미측정)
+
 ;; ─────────────────────── LOCKS ───────────────────────
 ;; 금지/필수 규칙. trap 보다 강하게, "하지 마라/반드시 하라".
 
@@ -363,6 +396,7 @@
   reason: trap-str-includes-int — C int 반환을 진리값으로 직접 쓰면 오작동
   instead: (if (= (str_includes x y) 1) ...)
   lint_detectable: true
+  status_2026_12_13: ❌ 폐기 대상. 현재 cgc 에서 str_includes 는 true/false 를 반환하므로 instead 패턴은 항상 거짓. (if (str_includes x y) ...) 를 그대로 쓴다. fl-lint.sh 가 이 lock 을 검사하면 함께 고쳐야 함 (fl-lint.sh 는 확인 안 함)
 
 ;; ─────────────────────── FACTS ───────────────────────
 ;; 참조 사실 (함정도 규칙도 아니나 handoff 에 필요).

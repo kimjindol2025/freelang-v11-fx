@@ -1,0 +1,7 @@
+; recursion depth: plain self-recursion vs loop/recur.
+; env DEPTH = depth, env MODE = "loop" or "plain" (one per run, since a crash loses buffered output)
+(define $depth (parse-int (env-get "DEPTH")))
+(defn down [$n] (if (= $n 0) 0 (+ 1 (down (- $n 1)))))
+(if (= (env-get "MODE") "loop")
+  (println (str "loop/recur " $depth ": " (loop [$i 0] (if (< $i $depth) (recur (+ $i 1)) $i))))
+  (println (str "plain recursion " $depth ": " (down $depth))))

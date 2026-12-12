@@ -1,0 +1,27 @@
+; FX-TRAPS verification (2026-12-13, native FX on Windows/MSYS2)
+
+; trap-defn-do: does a defn body with several expressions run all of them?
+(define $hits (atom 0))
+(defn multi [] (swap! $hits (fn [$h] (+ $h 1))) (swap! $hits (fn [$h] (+ $h 10))) (swap! $hits (fn [$h] (+ $h 100))))
+(multi)
+(println (str "defn-do: hits=" @$hits " (111 = all three ran, 1 = only first)"))
+
+; trap-str-includes-int: what does str_includes return, and does (if ...) work on it?
+(define $yes (str_includes "carwash" "wash"))
+(define $no (str_includes "carwash" "xyz"))
+(println (str "str_includes: yes=" $yes " no=" $no))
+(println (str "str_includes in if: yes->" (if $yes "T" "F") " no->" (if $no "T" "F")))
+(println (str "str_includes (= x 1): " (= $yes 1)))
+
+; trap-count-type: does count compile and give the length?
+(println (str "count: vec=" (count [1 2 3]) " str=" (count "abcd")))
+
+; trap-lambda-capture: defn parameter used inside a lambda
+(defn adder [$n] (fn [$x] (+ $x $n)))
+(println (str "capture: ((adder 5) 10)=" ((adder 5) 10)))
+(defn tag-all [$prefix $xs] (map (fn [$x] (str $prefix $x)) $xs))
+(println (str "capture map: " (json_stringify (tag-all "#" ["a" "b"]))))
+(defn sum-with [$base $xs] (reduce (fn [$acc $x] (+ $acc $x $base)) 0 $xs))
+(println (str "capture reduce: " (sum-with 1 [10 20])))
+
+(println "end")
