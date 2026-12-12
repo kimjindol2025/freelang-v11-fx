@@ -24,6 +24,8 @@
 (2026-12-13 문자열 보간 수정 후, Windows/MSYS2 gcc 16과 Linux x86_64(191, gcc 14.4.1, bootstrap/stage0.c 시드)에서 stage1 == stage2 == stage3 확인)
 **이전 값**: `aa8bed315d2bae91630fcff72d7edcafb9afafd84dc357133bb271c3d1bda4fd` (검증 커밋 `10848c4`, bootstrap/stage0.c 기준값)
 
+> **⚠️ 191 기본 cgc-bin은 보간 수정 전 버전** (2026-12-13 확인): `fl-build.sh`가 고르는 `/home/kim/kim/platform/freelang-afj/bin/cgc-bin`(2026-10-17 빌드)으로 `tests/interp-test.fl`을 빌드하면 `'$who' undeclared`로 실패한다. 191에서 보간을 쓰려면 fafdf9a 이후 cgc-main.fl로 만든 컴파일러를 `CGC_BIN`으로 지정하거나, `(str ...)`로 잇는다.
+
 ---
 
 ## 🔨 fx 앱 만들 때 이렇게 해라
@@ -106,6 +108,8 @@ cgc-bin이 `defn` 안에서 이를 C 함수처럼 호출하는 코드를 생성�
 
 ### 2. 람다 클로저 캡처 버그 (defn 파라미터)
 
+> **2026-12-13 재확인: 현재 cgc에서는 재현 안 됨.** Windows(fafdf9a)와 191(새 컴파일러, 기본 cgc-bin 둘 다)에서 `tests/trap-verify.fl` → `((adder 5) 10)=15`, map·reduce 안 캡처 정상. 아래 우회는 옛 cgc-bin용 기록. (FX-TRAPS `trap-lambda-capture`)
+
 `defn`의 파라미터가 람다 안에서 참조될 때 C 클로저 env에 추가되지 않는 버그.
 
 ```lisp
@@ -125,6 +129,8 @@ cgc-bin이 `defn` 안에서 이를 C 함수처럼 호출하는 코드를 생성�
 ```
 
 ### 2-b. 람다 클로저 — map 키 이름이 변수명과 같으면 충돌
+
+> **2026-12-13 재확인 (191): 재현 안 됨.** 아래 ❌ 예제와 같은 모양(`"acc"`/`"id"` 키 + `$acc`/`$id` let)을 새 컴파일러와 191 기본 cgc-bin으로 빌드 → 둘 다 정상, `{"acc":"abc","id":3}`. Windows는 확인 안 함.
 
 `reduce` lambda 안에서 맵 리터럴의 **키 이름**이 lambda 내부 let 바인딩 변수명과 같으면
 cgc-bin이 해당 키를 자유변수로 분류해 클로저 env에 추가한다.
@@ -473,6 +479,8 @@ bash ./fl-build.sh server.fl my-app && pm2 reload my-app
 
 ### 0. ⭐ `defn` 본문은 **단일 표현식** — 다중은 `do`/`let`로 감싸라
 
+> **2026-12-13 재확인: 현재 cgc에서는 재현 안 됨.** Windows(fafdf9a)와 191(새 컴파일러, 기본 cgc-bin 둘 다)에서 `do` 없는 다중 본문이 모두 실행됨(`hits=111`). `do`로 감싸도 무해. (FX-TRAPS `trap-defn-do`)
+
 cgc-bin은 함수 본문을 단일 표현식으로 컴파일한다. 본문에 표현식을 여러 개
 나열하면 **첫 번째만 실행되고 나머지는 조용히 무시**된다 (Clojure식 implicit-do 아님).
 
@@ -580,7 +588,7 @@ fx 빌트인(`http_get` 등)을 의심하기 전에 **본문이 `do`로 감싸�
 
 | 날짜 | 버그 | 수정 | 커밋 |
 |------|------|------|------|
-| 2026-12-13 | `"#{$x}"` 보간이 `$x`를 C 식별자로 내보내 컴파일 실패, 클로저 미캡처 | 파서에서 `(str ...)` 호출로 변환. 변수 이름이 아니면(`${a.b}`) 글자 그대로 | (이 커밋) |
+| 2026-12-13 | `"#{$x}"` 보간이 `$x`를 C 식별자로 내보내 컴파일 실패, 클로저 미캡처 | 파서에서 `(str ...)` 호출로 변환. 변수 이름이 아니면(`${a.b}`) 글자 그대로 | `fafdf9a` |
 | 2026-06-15 | expand-loads 순환/중복 load 무한 재귀 | loaded-paths-atom visited set 추가 | `4efb40f5` |
 | 2026-06-15 | 문자열 보간 `${var}` C 생성 오류 3종 | :value 필드 / push / c-name 수정 | `915c8a33` |
 | 2026-06-14 | cond flat pair 미지원 (→ nil 반환) | cgc-cond-flat 추가, cgc-bin 교체 | SHA `52e7e185` |

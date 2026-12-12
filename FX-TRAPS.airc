@@ -151,7 +151,8 @@
   rule: 파라미터를 atom 에 저장 후 deref, 또는 fxb_ 패턴 회피. (BUG-04 로 cgc 수정 진행 중)
   safe_pattern: (define $a (atom v)) ... (let [$m @$a] ...)
   lint_detectable: false
-  observed_2026_12_13: ❌ 현재 cgc에서 거짓. defn 파라미터가 fn 안에서 정상 캡처됨: ((adder 5) 10) → 15, map 안 → ["#a","#b"], reduce 안 → 32. (CLAUDE.md 2-b 의 "map 키 이름 = 변수명" 충돌은 확인 안 함)
+  observed_2026_12_13: ❌ 현재 cgc에서 거짓. defn 파라미터가 fn 안에서 정상 캡처됨: ((adder 5) 10) → 15, map 안 → ["#a","#b"], reduce 안 → 32. (CLAUDE.md 2-b 의 "map 키 이름 = 변수명" 충돌은 Windows 에서 확인 안 함)
+  observed_linux_2026_12_13: 191 에서 새 컴파일러·기본 cgc-bin(platform, 2026-10-17) 둘 다 trap-verify 결과 같음. CLAUDE.md 2-b 모양("acc"/"id" 키 + $acc/$id let 을 reduce 안에서)도 둘 다 정상 → {"acc":"abc","id":3}
 
 @trap
   id: trap-mariadb-count-float
@@ -349,6 +350,7 @@
   reproduction: tests/interp-test.fl — 8개 경우(클로저, loop/recur, JS 템플릿 보존 포함) 기대값과 일치
   lint_detectable: true
   verification_status: verified-fixed (Windows/MSYS2, Linux x86_64 191). fafdf9a 이전 cgc(stage0)로는 Linux에서도 '$name' undeclared 로 빌드 실패 재현
+  observed_linux_2026_12_13: 191 에서 fl-build.sh 가 기본으로 고르는 /home/kim/kim/platform/freelang-afj/bin/cgc-bin (2026-10-17, SHA-256 eb5d5eb2…) 은 수정 전 → interp-test 빌드 실패 ('$who' undeclared). 이 바이너리는 교체 안 함
 
 @trap
   id: trap-recursion-depth
@@ -398,7 +400,8 @@
   reason: trap-str-includes-int — C int 반환을 진리값으로 직접 쓰면 오작동
   instead: (if (= (str_includes x y) 1) ...)
   lint_detectable: true
-  status_2026_12_13: ❌ 폐기 대상. 현재 cgc 에서 str_includes 는 true/false 를 반환하므로 instead 패턴은 항상 거짓. (if (str_includes x y) ...) 를 그대로 쓴다. fl-lint.sh 가 이 lock 을 검사하면 함께 고쳐야 함 (fl-lint.sh 는 확인 안 함)
+  status_2026_12_13: ❌ 폐기 대상. 현재 cgc 에서 str_includes 는 true/false 를 반환하므로 instead 패턴은 항상 거짓. (if (str_includes x y) ...) 를 그대로 쓴다. fl-lint.sh 가 이 lock 을 검사하면 함께 고쳐야 함
+  observed_linux_2026_12_13: fl-lint.sh 56~58줄이 아직 (if (str_includes ..)) 를 경고하고 (= (str_includes x y) 1) 을 권한다 → 린트를 따르면 항상 거짓 분기. 수정 안 함
 
 ;; ─────────────────────── FACTS ───────────────────────
 ;; 참조 사실 (함정도 규칙도 아니나 handoff 에 필요).
