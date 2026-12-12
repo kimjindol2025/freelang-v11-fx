@@ -965,6 +965,25 @@ static void pool_shutdown(int timeout_sec) {
     fprintf(stderr, "[http] 종료 완료 (처리 중 연결: %d)\n", g_pool.active);
 }
 
+/* ─── listen 주소 ───
+   환경변수 FL_HTTP_HOST (IPv4 숫자 주소)에만 bind. 없거나 비면 0.0.0.0.
+   값이 잘못되면 0.0.0.0 으로 넓히지 않고 서버를 띄우지 않는다.
+─────────────────── */
+static int http_listen_addr(struct in_addr* out, const char** text) {
+    const char* host = getenv("FL_HTTP_HOST");
+    if (!host || !*host) {
+        out->s_addr = INADDR_ANY;
+        *text = "0.0.0.0";
+        return 1;
+    }
+    if (inet_pton(AF_INET, host, out) != 1) {
+        fprintf(stderr, "[http] FL_HTTP_HOST 가 IPv4 주소가 아님: %s\n", host);
+        return 0;
+    }
+    *text = host;
+    return 1;
+}
+
 /* ───────────────────────────────────────────
    server_start — 메인 루프 (스레드 풀)
 ─────────────────────────────────────────── */
@@ -999,7 +1018,11 @@ FLValue server_start(FLValue port_val) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    const char* host_text;
+    if (!http_listen_addr(&addr.sin_addr, &host_text)) {
+        close(server_fd);
+        return fl_nil();
+    }
     addr.sin_port        = htons((uint16_t)port);
 
     if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
@@ -1009,7 +1032,7 @@ FLValue server_start(FLValue port_val) {
     }
 
     listen(server_fd, 512);   /* backlog 증가 */
-    fprintf(stderr, "[http] 서버 시작: http://0.0.0.0:%d\n", port);
+    fprintf(stderr, "[http] 서버 시작: http://%s:%d\n", host_text, port);
     fl_debug_banner("fl-app", port);
 
     /* ── accept 루프 ── */
@@ -1427,7 +1450,10 @@ FLValue server_start_tls(FLValue port_val, FLValue cert_val, FLValue key_val) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family      = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    const char* host_text;
+    if (!http_listen_addr(&addr.sin_addr, &host_text)) {
+        close(server_fd); SSL_CTX_free(ctx); return fl_nil();
+    }
     addr.sin_port        = htons((uint16_t)port);
 
     if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
@@ -1435,7 +1461,7 @@ FLValue server_start_tls(FLValue port_val, FLValue cert_val, FLValue key_val) {
         close(server_fd); SSL_CTX_free(ctx); return fl_nil();
     }
     listen(server_fd, 128);
-    fprintf(stderr, "[tls] HTTPS 서버 시작: https://0.0.0.0:%d\n", port);
+    fprintf(stderr, "[tls] HTTPS 서버 시작: https://%s:%d\n", host_text, port);
 
     /* accept 루프 */
     while (1) {
