@@ -20,8 +20,9 @@
 | **Gogs (컴파일러)** | `https://gogs.dclub.kr/kim/freelang-v11` |
 | **Gogs (런타임/fx)** | `https://gogs.dclub.kr/kim/freelang-v11-fx` |
 
-**현재 검증 산출물 SHA-256**: `aa8bed315d2bae91630fcff72d7edcafb9afafd84dc357133bb271c3d1bda4fd`
-**검증 커밋**: `10848c4` · `gen-a == gen-b == gen-c` ✅
+**현재 검증 산출물 SHA-256**: `5bba76bfe28f099a62701fb67c498d47d3f8c2b7b2eebfc22f9e211646b814ae`
+(2026-12-13 문자열 보간 수정 후, Windows/MSYS2 gcc에서 stage1 == stage2 == stage3 확인. Linux 재검증 전)
+**이전 값**: `aa8bed315d2bae91630fcff72d7edcafb9afafd84dc357133bb271c3d1bda4fd` (검증 커밋 `10848c4`, bootstrap/stage0.c 기준값)
 
 ---
 
@@ -579,6 +580,7 @@ fx 빌트인(`http_get` 등)을 의심하기 전에 **본문이 `do`로 감싸�
 
 | 날짜 | 버그 | 수정 | 커밋 |
 |------|------|------|------|
+| 2026-12-13 | `"#{$x}"` 보간이 `$x`를 C 식별자로 내보내 컴파일 실패, 클로저 미캡처 | 파서에서 `(str ...)` 호출로 변환. 변수 이름이 아니면(`${a.b}`) 글자 그대로 | (이 커밋) |
 | 2026-06-15 | expand-loads 순환/중복 load 무한 재귀 | loaded-paths-atom visited set 추가 | `4efb40f5` |
 | 2026-06-15 | 문자열 보간 `${var}` C 생성 오류 3종 | :value 필드 / push / c-name 수정 | `915c8a33` |
 | 2026-06-14 | cond flat pair 미지원 (→ nil 반환) | cgc-cond-flat 추가, cgc-bin 교체 | SHA `52e7e185` |

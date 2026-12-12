@@ -437,15 +437,71 @@
 (defn string-contains? [$s $substr]
   (not (= -1 (str-index-of $s $substr))))
 
+;; ── 문자열 보간: "a #{$x} b" / "a ${x} b" → (str "a " $x " b")
+;; 파서 단계에서 str 호출로 바꾼다. 그래야 변수 경고, 클로저 캡처, 타입 변환이
+;; 일반 변수와 똑같이 처리된다. 중괄호 안이 변수 이름이 아니면(예: HTML 안의
+;; JS 템플릿 `${a.b}`) 보간하지 않고 글자 그대로 둔다.
+(defn tpl-ident-rest? [$s $i]
+  (if (>= $i (length $s))
+    true
+    (if (string-contains? "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-?!" (char-at $s $i))
+      (tpl-ident-rest? $s (+ $i 1))
+      false)))
+
+;; 중괄호 안 글자 → 변수 이름($ 뺀 것), 변수 이름이 아니면 null
+(defn tpl-var-name [$raw]
+  (let [[$t (str-trim $raw)]
+        [$n (if (and (> (length $t) 0) (= (char-at $t 0) "$")) (substring $t 1 (length $t)) $t)]]
+    (if (and (> (length $n) 0)
+             (not (string-contains? "0123456789-" (char-at $n 0)))
+             (tpl-ident-rest? $n 0))
+      $n
+      null)))
+
+;; 가장 앞의 "${" 또는 "#{" 위치, 없으면 -1
+(defn tpl-next-open [$s]
+  (let [[$a (str-index-of $s (str "$" "{"))]
+        [$b (str-index-of $s (str "#" "{"))]]
+    (cond
+      [(= $a -1) $b]
+      [(= $b -1) $a]
+      [(< $a $b) $a]
+      [true $b])))
+
+(defn tpl-flush [$text $acc $line]
+  (if (> (length $text) 0) (push $acc (make-literal "string" $text $line)) $acc))
+
+;; $lit: 아직 내보내지 않은 글자, $acc: 만든 노드 목록
+(defn tpl-parts [$s $lit $acc $line]
+  (let [[$i (tpl-next-open $s)]]
+    (if (= $i -1)
+      (tpl-flush (str $lit $s) $acc $line)
+      (let [[$rest  (substring $s (+ $i 2) (length $s))]
+            [$close (str-index-of $rest "}")]
+            [$name  (if (= $close -1) null (tpl-var-name (substring $rest 0 $close)))]]
+        (if (null? $name)
+          (tpl-parts $rest (str $lit (substring $s 0 (+ $i 2))) $acc $line)
+          (tpl-parts (substring $rest (+ $close 1) (length $rest))
+                     ""
+                     (push (tpl-flush (str $lit (substring $s 0 $i)) $acc $line)
+                           (make-variable $name $line))
+                     $line))))))
+
+(defn parse-string-atom [$v $line]
+  (if (= (tpl-next-open $v) -1)
+    (make-literal "string" $v $line)
+    (let [[$parts (tpl-parts $v "" (list) $line)]]
+      (if (and (= (length $parts) 1) (= (get (get $parts 0) :kind) "literal"))
+        (make-literal "string" $v $line)
+        (make-sexpr "str" $parts $line)))))
+
 (defn parse-atom [$p]
   (let [[$t (p-peek $p)] [$k (get $t :kind)] [$v (get $t :value)] [$line (get $t :line)]]
   (cond
     [(= $k "Number")
      (r-pair (p-advance $p) (make-literal "number" $v $line))]
     [(= $k "String")
-     (if (or (string-contains? $v (str "$" "{")) (string-contains? $v (str "#" "{")))
-       (r-pair (p-advance $p) (make-template-string $v (list) $line))
-       (r-pair (p-advance $p) (make-literal "string" $v $line)))]
+     (r-pair (p-advance $p) (parse-string-atom $v $line))]
     [(= $k "Symbol")
      (cond
        [(= $v "true")  (r-pair (p-advance $p) (make-literal "boolean" true  $line))]
