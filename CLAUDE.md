@@ -21,7 +21,7 @@
 | **Gogs (런타임/fx)** | `https://gogs.dclub.kr/kim/freelang-v11-fx` |
 
 **현재 검증 산출물 SHA-256**: `5bba76bfe28f099a62701fb67c498d47d3f8c2b7b2eebfc22f9e211646b814ae`
-(2026-12-13 문자열 보간 수정 후, Windows/MSYS2 gcc에서 stage1 == stage2 == stage3 확인. Linux 재검증 전)
+(2026-12-13 문자열 보간 수정 후, Windows/MSYS2 gcc 16과 Linux x86_64(191, gcc 14.4.1, bootstrap/stage0.c 시드)에서 stage1 == stage2 == stage3 확인)
 **이전 값**: `aa8bed315d2bae91630fcff72d7edcafb9afafd84dc357133bb271c3d1bda4fd` (검증 커밋 `10848c4`, bootstrap/stage0.c 기준값)
 
 ---

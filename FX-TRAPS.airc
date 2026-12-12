@@ -29,7 +29,7 @@
   last_verification: 2026-12-13 by claude (Windows/MSYS2 gcc 16, cgc-main.fl @ fafdf9a, 프로브: tests/trap-verify.fl, tests/depth-probe.fl)
   verification_method: direct-execution + reproduction
   ;; 2026-12-13 실행 결과는 각 항목의 observed_2026_12_13 에 적었다. 그 줄이 없는 항목은 이번에 확인 안 함.
-  ;; Linux/aarch64 노드는 이번에 확인 안 함.
+  ;; Linux x86_64(191, gcc 14.4.1, bootstrap/stage0.c 시드)는 2026-12-13 에 확인: tests/trap-verify.fl 출력이 Windows observed_2026_12_13 과 같음, interp-test 8/8, 재귀 깊이는 observed_linux_2026_12_13. aarch64 노드는 확인 안 함.
 
 ;; ─────────────────────── TRAPS ───────────────────────
 ;; 우선순위 최상위. "이렇게 하면 조용히 깨진다"의 목록.
@@ -348,7 +348,7 @@
   safe_pattern: "안녕 #{$name}"  ;; 또는 (str "안녕 " $name)
   reproduction: tests/interp-test.fl — 8개 경우(클로저, loop/recur, JS 템플릿 보존 포함) 기대값과 일치
   lint_detectable: true
-  verification_status: verified-fixed (Windows/MSYS2). Linux 확인 안 함
+  verification_status: verified-fixed (Windows/MSYS2, Linux x86_64 191). fafdf9a 이전 cgc(stage0)로는 Linux에서도 '$name' undeclared 로 빌드 실패 재현
 
 @trap
   id: trap-recursion-depth
@@ -360,7 +360,8 @@
   safe_pattern: (loop [$i 0 $acc 0] (if (< $i $n) (recur (+ $i 1) (+ $acc 1)) $acc))
   reproduction: tests/depth-probe.fl (MODE=plain|loop, DEPTH=n)
   lint_detectable: false
-  verification_status: verified (Windows 기본 스택 1MB 기준). Linux 한계치는 확인 안 함 (기본 스택 8MB라 더 깊을 것으로 추정, 미측정)
+  observed_linux_2026_12_13: Linux x86_64(191, ulimit -s 8192)에서 같은 프로브: 261,500 단계 20/20 정상, 261,700 19/20, 261,900 2/20, 262,000 이상 0/20. 죽을 때 exit 139(SIGSEGV), 출력 없음. loop/recur 10,000,000 회 정상
+  verification_status: verified (Windows 기본 스택 1MB: 약 1.9만, Linux 기본 스택 8MB: 약 26.2만. 한계는 스택 크기에 따라 다르다)
 
 ;; ─────────────────────── LOCKS ───────────────────────
 ;; 금지/필수 규칙. trap 보다 강하게, "하지 마라/반드시 하라".
