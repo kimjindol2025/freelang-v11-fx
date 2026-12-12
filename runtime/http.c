@@ -476,7 +476,20 @@ static FLValue make_req_map(HttpRequest* hr, FLValue params) {
         }
         const char* raw = hr->body_len > 0 ? hr->body : "";
         if (strstr(ct, "application/json") && hr->body_len > 0) {
-            FLValue parsed = json_parse(fl_str_val(raw));
+            /* 잘못된 JSON이면 json_parse가 fl_throw한다. 이 함수는 핸들러의
+             * try/catch 바깥에서 불리므로, 여기서 잡지 않으면 요청 하나가
+             * 서버 프로세스 전체를 끝낸다 → 실패하면 원문 문자열로 둔다. */
+            FLValue parsed = fl_nil();
+            if (fl_try_top < FL_TRY_MAX) {
+                FLTryFrame* jf = &fl_try_stack[fl_try_top++];
+                if (setjmp(jf->buf) == 0) {
+                    parsed = json_parse(fl_str_val(raw));
+                    fl_try_top--;
+                } else {
+                    fl_try_top--;
+                    parsed = fl_nil();
+                }
+            }
             body = (parsed.tag == FL_MAP || parsed.tag == FL_VECTOR)
                    ? parsed : fl_str_val(raw);
         } else {
