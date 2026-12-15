@@ -900,7 +900,12 @@
       (let [[$before   (substring $s 0 $idx)]
             [$rest     (substring $s (+ $idx 2) (length $s))]
             [$close    (str-index-of $rest "}")]
-            [$varname  (str-trim (substring $rest 0 $close))]
+            ;; #{$g} and ${g} both refer to the C variable g.  The optional
+            ;; leading '$' is source syntax, never part of the C identifier.
+            [$varname  (let [[$raw (str-trim (substring $rest 0 $close))]]
+                         (if (and (> (length $raw) 0) (= (char-at $raw 0) "$"))
+                           (substring $raw 1 (length $raw))
+                           $raw))]
             [$after    (substring $rest (+ $close 1) (length $rest))]
             [$with-txt (if (> (length $before) 0)
                          (push $acc (str "fl_str_val(\"" (c-esc $before) "\")"))
@@ -2268,8 +2273,11 @@
     $wdefs "\n"
     $fns
     "int main(int argc, char** argv) {\n"
+    "    Arena* __fl_main_arena = fl_arena_create();\n"
+    "    if (!__fl_main_arena) return 1;\n"
     "    fl_init_argv(argc, argv);\n"
     $stmts
+    "    fl_arena_destroy(__fl_main_arena);\n"
     "    return 0;\n"
     "}\n")))
 

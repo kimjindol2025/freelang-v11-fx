@@ -45,6 +45,7 @@ typedef enum {
 } FLTag;
 
 typedef struct FLObject FLObject;
+typedef struct Arena Arena;
 
 typedef struct {
     FLTag tag;
@@ -86,6 +87,8 @@ typedef struct {
     uint32_t    len;
     uint32_t    cap;
     FLMapEntry* entries;
+    uint32_t    index_cap;
+    int32_t*    index;       /* open-addressing index; -1 means empty */
 } FLMap;
 
 /* ── 값 생성 ── */
@@ -512,6 +515,8 @@ FLValue mariadb_one_p(FLValue conn, FLValue sql, FLValue params);
 
 /* ── 메모리/GC (gc.c) ── */
 void    fl_arena_begin(void);
+Arena*  fl_arena_create(void);
+void    fl_arena_destroy(Arena* arena);
 void*   fl_arena_alloc(size_t size);
 void    fl_arena_end(void);
 void    fl_arena_stats(void);

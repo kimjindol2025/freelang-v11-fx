@@ -22,12 +22,42 @@
 */
 #define A(size) fl_arena_alloc(size)
 
+static uint64_t map_hash(FLValue v) {
+    uint64_t h = 1469598103934665603ULL;
+    if (v.tag == FL_STRING && v.obj) {
+        const unsigned char *p = (const unsigned char *)((FLString*)v.obj)->data;
+        for (; *p; ++p) { h ^= *p; h *= 1099511628211ULL; }
+    } else if (v.tag == FL_INT || v.tag == FL_FLOAT) {
+        /* fl_eq treats int/float pairs as equal, so hash them identically. */
+        double number = v.tag == FL_INT ? (double)v.i : v.f;
+        uint64_t bits; memcpy(&bits, &number, sizeof(bits)); h ^= bits; h *= 1099511628211ULL;
+    } else if (v.tag == FL_BOOL) { h ^= (uint64_t)v.b; h *= 1099511628211ULL;
+    } else { h ^= (uint64_t)v.tag; h *= 1099511628211ULL; }
+    return h;
+}
+
+static void map_build_index(FLMap* m) {
+    m->index_cap = 0; m->index = NULL;
+    if (!m->len) return;
+    uint32_t cap = 8;
+    while (cap < m->len * 2) cap <<= 1;
+    m->index = (int32_t*)A(sizeof(int32_t) * cap);
+    if (!m->index) return;
+    m->index_cap = cap;
+    for (uint32_t i = 0; i < cap; ++i) m->index[i] = -1;
+    for (uint32_t i = 0; i < m->len; ++i) {
+        uint32_t slot = (uint32_t)map_hash(m->entries[i].key) & (cap - 1);
+        while (m->index[slot] >= 0) slot = (slot + 1) & (cap - 1);
+        m->index[slot] = (int32_t)i;
+    }
+}
+
 /* ── Vector ── */
 
 FLValue fl_vec_new(void) {
     FLVector* v = A(sizeof(FLVector));
-    v->base.type = FL_VECTOR; v->base.rc = 1;
-    v->len = 0; v->cap = 0; v->data = NULL;
+    v->base.type = FL_VECTOR; v->base.rc = 0xFD; /* transient, uniquely owned */
+    v->len = 0; v->cap = 8; v->data = A(sizeof(FLValue) * v->cap);
     FLValue r; r.tag = FL_VECTOR; r.obj = (FLObject*)v; return r;
 }
 
@@ -98,18 +128,29 @@ FLValue fl_vec_builder_freeze(FLValue b) {
 FLValue fl_vec_push(FLValue vec, FLValue val) {
     FLVector* src = (vec.tag == FL_VECTOR) ? (FLVector*)vec.obj : NULL;
 
-    /* 빌더 fast-path: O(1) amortized */
-    if (src && src->base.rc == 0xFE) {
-        fl_vec_builder_push(vec, val);
+    /* Empty vectors are transient and uniquely owned.  Grow their arena
+     * buffer geometrically; this is the normal loop/recur accumulation path. */
+    if (src && src->base.rc == 0xFD) {
+        if (src->len >= src->cap) {
+            uint32_t cap = src->cap ? src->cap * 2 : 8;
+            FLValue* data = (FLValue*)A(sizeof(FLValue) * cap);
+            if (!data) return vec;
+            if (src->len) memcpy(data, src->data, sizeof(FLValue) * src->len);
+            src->data = data; src->cap = cap;
+        }
+        src->data[src->len++] = val;
         return vec;
     }
+
+    /* Heap builder fast-path: O(1) amortized. */
+    if (src && src->base.rc == 0xFE) { fl_vec_builder_push(vec, val); return vec; }
 
     /* 불변 copy-semantics */
     uint32_t n = src ? src->len : 0;
     FLVector* v = A(sizeof(FLVector));
     v->base.type = FL_VECTOR; v->base.rc = 1;
-    v->len = n + 1; v->cap = n + 1;
-    v->data = A(sizeof(FLValue) * (n + 1));
+    v->len = n + 1; v->cap = n ? n * 2 : 8;
+    v->data = A(sizeof(FLValue) * v->cap);
     if (n && src->data) memcpy(v->data, src->data, sizeof(FLValue) * n);
     v->data[n] = val;
     FLValue r; r.tag = FL_VECTOR; r.obj = (FLObject*)v; return r;
@@ -134,7 +175,7 @@ FLValue fl_vec_set(FLValue vec, FLValue idx, FLValue val) {
 FLValue fl_map_new(void) {
     FLMap* m = A(sizeof(FLMap));
     m->base.type = FL_MAP; m->base.rc = 1;
-    m->len = 0; m->cap = 0; m->entries = NULL;
+    m->len = 0; m->cap = 0; m->entries = NULL; m->index_cap = 0; m->index = NULL;
     FLValue r; r.tag = FL_MAP; r.obj = (FLObject*)m; return r;
 }
 
@@ -142,21 +183,29 @@ FLValue fl_map_new(void) {
 FLValue fl_map_from_pairs(FLValue* kv, uint32_t n) {
     FLMap* m = A(sizeof(FLMap));
     m->base.type = FL_MAP; m->base.rc = 1;
-    m->len = n; m->cap = n;
+    m->len = n; m->cap = n; m->index_cap = 0; m->index = NULL;
     m->entries = n ? A(sizeof(FLMapEntry) * n) : NULL;
     for (uint32_t i = 0; i < n; i++) {
         m->entries[i].key = kv[i * 2];
         m->entries[i].val = kv[i * 2 + 1];
     }
+    map_build_index(m);
     FLValue r; r.tag = FL_MAP; r.obj = (FLObject*)m; return r;
 }
 
 FLValue fl_map_get(FLValue map, FLValue key) {
     if (map.tag != FL_MAP) return fl_nil();
     FLMap* m = (FLMap*)map.obj;
-    for (uint32_t i = 0; i < m->len; i++) {
-        if (fl_truthy(fl_eq(m->entries[i].key, key)))
-            return m->entries[i].val;
+    if (m->index && m->index_cap) {
+        uint32_t slot = (uint32_t)map_hash(key) & (m->index_cap - 1);
+        for (uint32_t probes = 0; probes < m->index_cap; ++probes) {
+            int32_t at = m->index[slot];
+            if (at < 0) return fl_nil();
+            if (fl_truthy(fl_eq(m->entries[at].key, key))) return m->entries[at].val;
+            slot = (slot + 1) & (m->index_cap - 1);
+        }
+    } else for (uint32_t i = 0; i < m->len; i++) {
+        if (fl_truthy(fl_eq(m->entries[i].key, key))) return m->entries[i].val;
     }
     return fl_nil();
 }
@@ -179,6 +228,7 @@ FLValue fl_map_set(FLValue map, FLValue key, FLValue val) {
             m->entries = A(sizeof(FLMapEntry) * n);
             memcpy(m->entries, src->entries, sizeof(FLMapEntry) * n);
             m->entries[i].val = val;
+            map_build_index(m);
             FLValue r; r.tag = FL_MAP; r.obj = (FLObject*)m; return r;
         }
     }
@@ -189,6 +239,7 @@ FLValue fl_map_set(FLValue map, FLValue key, FLValue val) {
     m->entries = A(sizeof(FLMapEntry) * (n + 1));
     if (n && src->entries) memcpy(m->entries, src->entries, sizeof(FLMapEntry) * n);
     m->entries[n].key = key; m->entries[n].val = val;
+    map_build_index(m);
     FLValue r; r.tag = FL_MAP; r.obj = (FLObject*)m; return r;
 }
 

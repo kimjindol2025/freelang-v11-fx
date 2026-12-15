@@ -41,12 +41,12 @@ typedef struct ArenaChunk {
     char   data[];    /* 유연 배열 */
 } ArenaChunk;
 
-typedef struct {
+struct Arena {
     ArenaChunk* head;       /* 현재 청크 */
     ArenaChunk* first;      /* 첫 청크 (재사용용) */
     size_t      total_alloc; /* 디버그: 총 할당량 */
     size_t      total_free;  /* 디버그: 총 해제량 */
-} Arena;
+};
 
 /* ── per-thread 아레나 ── */
 static __thread Arena* g_arena = NULL;
@@ -64,18 +64,31 @@ static ArenaChunk* arena_new_chunk(size_t min_size) {
 }
 
 void fl_arena_begin(void) {
-    if (!g_arena) {
-        g_arena = malloc(sizeof(Arena));
-        g_arena->head  = arena_new_chunk(0);
-        g_arena->first = g_arena->head;
-        g_arena->total_alloc = 0;
-        g_arena->total_free  = 0;
-    } else {
+    if (!g_arena) g_arena = fl_arena_create();
+    else {
         /* 아레나 재사용: 첫 청크로 리셋 */
         g_arena->head = g_arena->first;
         ArenaChunk* c = g_arena->first;
         while (c) { c->used = 0; c = c->next; }
     }
+}
+
+Arena* fl_arena_create(void) {
+    Arena* arena = (Arena*)calloc(1, sizeof(Arena));
+    if (!arena) return NULL;
+    arena->head = arena_new_chunk(0);
+    if (!arena->head) { free(arena); return NULL; }
+    arena->first = arena->head;
+    g_arena = arena;
+    return arena;
+}
+
+void fl_arena_destroy(Arena* arena) {
+    if (!arena) return;
+    ArenaChunk* c = arena->first;
+    while (c) { ArenaChunk* next = c->next; free(c); c = next; }
+    if (g_arena == arena) g_arena = NULL;
+    free(arena);
 }
 
 void* fl_arena_alloc(size_t size) {
@@ -220,12 +233,19 @@ FLValue fl_heap_copy(FLValue v) {
         dst->base.rc   = 1;
         dst->len = src->len;
         dst->cap = src->len;
+        dst->index_cap = 0;
+        dst->index = NULL;
         dst->entries = src->len > 0
             ? (FLMapEntry*)malloc(src->len * sizeof(FLMapEntry))
             : NULL;
         for (uint32_t i = 0; i < src->len; i++) {
             dst->entries[i].key = fl_heap_copy(src->entries[i].key);
             dst->entries[i].val = fl_heap_copy(src->entries[i].val);
+        }
+        if (src->index_cap && src->index) {
+            dst->index_cap = src->index_cap;
+            dst->index = (int32_t*)malloc(sizeof(int32_t) * dst->index_cap);
+            if (dst->index) memcpy(dst->index, src->index, sizeof(int32_t) * dst->index_cap);
         }
         FLValue r; r.tag = FL_MAP; r.obj = (FLObject*)dst;
         return r;
@@ -272,6 +292,7 @@ void fl_heap_release(FLValue v) {
             fl_heap_release(mp->entries[i].val);
         }
         free(mp->entries);
+        free(mp->index);
         free(mp);
         break;
     }
