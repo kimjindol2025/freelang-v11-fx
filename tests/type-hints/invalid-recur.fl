@@ -1,0 +1,2 @@
+(defn retry [$n:Int]:Int
+  (if (= $n 0) $n (recur "wrong")))

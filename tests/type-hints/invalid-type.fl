@@ -1,0 +1,1 @@
+(defn greeting [name:Strng] name)

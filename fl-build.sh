@@ -77,7 +77,11 @@ echo "   출력: $OUTPUT"
 echo ""
 
 # ─── 1. 모듈 해석 및 load 인라인 ──────────────────────────────────
-if ! python3 "$SCRIPT_DIR/scripts/prepare-fx.py" "$FL_INPUT" "$PREPROCESSED"; then
+PREPARE_ARGS=()
+if [ "${FX_TEST_MODE:-0}" = 1 ]; then
+  PREPARE_ARGS=(--test)
+fi
+if ! python3 "$SCRIPT_DIR/scripts/prepare-fx.py" "$FL_INPUT" "$PREPROCESSED" "${PREPARE_ARGS[@]}"; then
   exit 1
 fi
 echo "[fl-build] 전처리 완료"
@@ -141,6 +145,15 @@ if [ "$CHECK_ONLY" = 1 ]; then
   exit 0
 fi
 echo "⚙️  C → 바이너리 컴파일..."
+FFI_FLAGS=()
+if [ "${FX_ENABLE_FFI:-0}" = 1 ]; then
+  if ! ffi_flags=$(pkg-config --cflags --libs libffi); then
+    echo "❌ FX_ENABLE_FFI=1 requires the libffi development headers and pkg-config metadata." >&2
+    exit 1
+  fi
+  read -r -a FFI_FLAGS <<< "$ffi_flags"
+  FFI_FLAGS=(-DFL_ENABLE_FFI "${FFI_FLAGS[@]}")
+fi
 if [ "$NO_NET" = "1" ]; then
   echo "   + --no-net: HTTP/WS/crypto stub 사용 (openssl/curl 불필요)"
   NET_SRCS="$RUNTIME_DIR/http-stub.c $RUNTIME_DIR/websocket-stub.c $RUNTIME_DIR/http_client-stub.c $RUNTIME_DIR/crypto-stub.c $RUNTIME_DIR/sse.c"
@@ -159,6 +172,10 @@ RUNTIME_SRCS="$RUNTIME_DIR/core.c $RUNTIME_DIR/collection.c $RUNTIME_DIR/io.c \
   $RUNTIME_DIR/jit.c $RUNTIME_DIR/fx-builtin-shim.c \
   $RUNTIME_DIR/regex.c $RUNTIME_DIR/smtp.c $RUNTIME_DIR/pdf_ttf.c $RUNTIME_DIR/pdf_img.c"
 
+if [ "${FX_ENABLE_FFI:-0}" = 1 ]; then
+  RUNTIME_SRCS="$RUNTIME_SRCS $RUNTIME_DIR/ffi.c"
+fi
+
 # mariadb.c는 dlopen 방식이라 헤더 불필요 — 항상 포함
 if [ -f "$RUNTIME_DIR/mariadb.c" ]; then
   RUNTIME_SRCS="$RUNTIME_SRCS $RUNTIME_DIR/mariadb.c"
@@ -172,7 +189,7 @@ fi
 
 if ! gcc -O2 -Werror=implicit-function-declaration -o "$OUTPUT" "$C_FILE" $RUNTIME_SRCS \
   -I "$RUNTIME_DIR" $EXTRA_CFLAGS \
-  -rdynamic -lpthread -lm -ldl -lsqlite3 $NET_LIBS \
+  -rdynamic -lpthread -lm -ldl -lsqlite3 $NET_LIBS "${FFI_FLAGS[@]}" \
   -w 2>"$GCC_LOG"; then
   echo "❌ gcc 컴파일 실패:"
   cat "$GCC_LOG"

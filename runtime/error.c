@@ -102,6 +102,9 @@ FLValue fl_expect_arg(const char* function, uint32_t position, char kind, FLValu
     switch (kind) {
     case 's': allowed = 1u << FL_STRING; expected = "string"; break;
     case 'i': allowed = 1u << FL_INT; expected = "integer"; break;
+    case 'F': allowed = 1u << FL_FLOAT; expected = "float"; break;
+    case 'B': allowed = 1u << FL_BOOL; expected = "boolean"; break;
+    case 'N': allowed = 1u << FL_NIL; expected = "nil"; break;
     case 'v': allowed = 1u << FL_VECTOR; expected = "vector"; break;
     case 'm': allowed = 1u << FL_MAP; expected = "map"; break;
     case 'f': allowed = 1u << FL_FN; expected = "function"; break;
@@ -125,8 +128,12 @@ FLValue fl_expect_arg(const char* function, uint32_t position, char kind, FLValu
     }
     if (!(allowed & (1u << value.tag))) {
         char detail[192];
-        snprintf(detail, sizeof(detail), "argument %u expects %s, got %s",
-                 (unsigned)position, expected, fl_type_name(value));
+        if (position)
+            snprintf(detail, sizeof(detail), "argument %u expects %s, got %s",
+                     (unsigned)position, expected, fl_type_name(value));
+        else
+            snprintf(detail, sizeof(detail), "return expects %s, got %s",
+                     expected, fl_type_name(value));
         fl_arg_error(function, detail);
     }
     return value;

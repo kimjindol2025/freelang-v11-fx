@@ -1335,6 +1335,7 @@
    "record-get" ["record_get" 2 "r*"]
    "record-set" ["record_set" 3 "r**"]
    "record->map" ["fl_record_to_map" 1 "r"]
+   "ffi-call" ["fl_ffi_call" 5 "sssvv"]
    "to-string" ["to_string" 1 ""]
    "index-of" ["index_of" 2 "v*"]
    "list?" ["list_p" 1 ""]
@@ -1368,11 +1369,204 @@
       (str (get $entry 0) "(" (cgc-fixed-args $op (get $entry 2) $args 0 "") ")")
       (str "fl_arity_error(\"" (c-esc $op) "\", " $expected ", " $actual ")"))))
 
+;; These rewrites rely on scalar FX semantics, never on GCC constant folding.
+(define cgc-inline-defns-atom (atom {}))
+(define cgc-fold-arithmetic ["+" "-" "*"])
+
+(defn cgc-small-int [$node]
+  (if (and (not (null? $node)) (= (get $node :kind) "literal")
+           (= (get $node :type) "number") (string? (get $node :value)))
+    (let [[$text (get $node :value)]
+          [$start (if (= (char-at $text 0) "-") 1 0)]]
+      ;; A leading zero has different semantics in emitted C. Bound the input
+      ;; before parsing so even multiplying two eligible operands fits int64.
+      (if (and (<= (- (length $text) $start) 9)
+               (not (str-includes $text "."))
+               (or (= (- (length $text) $start) 1) (not (= (char-at $text $start) "0"))))
+        (parse-int $text)
+        nil))
+    nil))
+
+(defn cgc-scalar? [$node]
+  (and (not (null? $node)) (= (get $node :kind) "literal")
+       (or (includes-item ["boolean" "nil"] (get $node :type))
+           (not (null? (cgc-small-int $node))))))
+
+(defn cgc-int-tree [$node $param $actual $budget]
+  (cond
+    [(null? $node) nil]
+    [(= (get $node :kind) "literal") (cgc-small-int $node)]
+    [(and (not (null? $actual)) (= (get $node :kind) "variable")
+          (= (get $node :name) $param)) $actual]
+    [(and (> $budget 0) (= (get $node :kind) "sexpr")
+          (includes-item cgc-fold-arithmetic (get $node :op))
+          (= (length (get $node :args)) 2))
+     (let [[$args (get $node :args)]
+           [$a (cgc-int-tree (get $args 0) $param $actual (- $budget 1))]
+           [$b (cgc-int-tree (get $args 1) $param $actual (- $budget 1))]]
+       (if (or (null? $a) (null? $b)) nil
+         (let [[$op (get $node :op)]
+               [$value (cond [(= $op "+") (+ $a $b)] [(= $op "-") (- $a $b)] [true (* $a $b)])]]
+           (if (and (>= $value -999999999) (<= $value 999999999)) $value nil))))]
+    [true nil]))
+
+(defn cgc-fold-literal [$op $args]
+  (cond
+    [(and (= $op "not") (= (length $args) 1) (cgc-scalar? (get $args 0)))
+     (let [[$node (get $args 0)]
+           [$value (if (= (get $node :type) "number") (cgc-small-int $node)
+                       (get $node :value))]]
+       (if $value "fl_bool(false)" "fl_bool(true)"))]
+    [(= (length $args) 2)
+     (let [[$value (cgc-int-tree (make-sexpr $op $args 0) nil nil 6)]]
+       (if (null? $value) nil (str "fl_int(" $value ")")))]
+    [true nil]))
+
+(defn cgc-elide-vector [$op $args]
+  (if (or (and (= $op "length") (= (length $args) 1))
+          (and (= $op "get") (= (length $args) 2)))
+    (let [[$vector (get $args 0)]]
+      (if (and (not (null? $vector)) (= (get $vector :kind) "block")
+               (= (get $vector :type) "Array"))
+        (let [[$items (get-block-items $vector)] [$size (length $items)]]
+          (if (= $size (length (filter cgc-scalar? $items)))
+            (if (= $op "length")
+              (str "fl_int(" $size ")")
+              (let [[$index (cgc-small-int (get $args 1))]]
+                (cond [(null? $index) nil]
+                      [(or (< $index 0) (>= $index $size)) "fl_nil()"]
+                      [true (cgc-literal (get $items $index))])))
+            nil))
+        nil))
+    nil))
+
+;; Only local scalar expressions can be substituted. No runtime code from
+;; arbitrary calls/bindings is moved across a lexical scope.
+(defn cgc-inline-body [$node $param $temp $actual $budget]
+  (cond
+    [(or (null? $node) (< $budget 0)) nil]
+    [(cgc-scalar? $node) (cgc-literal $node)]
+    [(and (= (get $node :kind) "variable") (= (get $node :name) $param))
+     (if (null? $actual) $temp (str "fl_int(" $actual ")"))]
+    [(= (get $node :kind) "sexpr")
+     (let [[$op (get $node :op)] [$args (get $node :args)]]
+       (cond
+         [(and (includes-item ["not" "nil?"] $op) (= (length $args) 1))
+          (let [[$value (cgc-inline-body (get $args 0) $param $temp $actual (- $budget 1))]]
+            (if (null? $value) nil
+              (str (if (= $op "not") "fl_not(" "null_p(") $value ")")))]
+         [(and (= $op "if") (= (length $args) 3))
+          (let [[$test (cgc-inline-body (get $args 0) $param $temp $actual (- $budget 1))]
+                [$yes (cgc-inline-body (get $args 1) $param $temp $actual (- $budget 1))]
+                [$no (cgc-inline-body (get $args 2) $param $temp $actual (- $budget 1))]]
+            (if (or (null? $test) (null? $yes) (null? $no)) nil
+              (str "(fl_truthy(" $test ") ? " $yes " : " $no ")")))]
+         [(includes-item cgc-fold-arithmetic $op)
+          (let [[$value (cgc-int-tree $node $param $actual $budget)]]
+            (if (null? $value) nil (str "fl_int(" $value ")")))]
+         [true nil]))]
+    [true nil]))
+
+(defn cgc-inline-candidates [$_nodes]
+  (loop [$i 0 $index {}]
+    (if (>= $i (length $_nodes)) $index
+      (let [[$node (get $_nodes $i)]]
+        (recur (+ $i 1)
+          (if (and (= (get $node :kind) "sexpr") (= (get $node :op) "defn"))
+            (let [[$args (get $node :args)]]
+              (if (= (length $args) 3)
+                (let [[$decl (get $args 0)] [$params (get $args 1)]
+                      [$name (get $decl :value)] [$line (get $decl :line)]]
+                  (if (and (string? $name) (not (null? $line))
+                           (= (get $params :kind) "block") (= (get $params :type) "Array"))
+                    (let [[$params-items (get-block-items $params)] [$count (length $params-items)]
+                          [$p (if (= $count 1) (get $params-items 0) nil)]
+                          [$body (get $args 2)]]
+                      (if (and (<= $count 1)
+                               (if (= $count 1)
+                                 (and (= (get $p :kind) "variable")
+                                      (not (= (get $p :name) "_"))
+                                      (not (includes-item @known-defns-atom (c-name (get $p :name)))))
+                                 true)
+                               (not (null? (cgc-inline-body $body (if $p (get $p :name) nil)
+                                                             "__arg" 1 3))))
+                        (assoc $index (c-name $name)
+                          {:name $name :params $count :param (if $p (get $p :name) nil)
+                           :body $body :line (+ $line 1)})
+                        $index))
+                    $index))
+                $index))
+            $index))))))
+
+;; A name that also occurs as a value or binding is conservatively skipped.
+;; This covers loop/pattern bindings and C-name collisions as well as let.
+(defn cgc-inline-filter-items [$items $i $candidates]
+  (if (>= $i (length $items)) $candidates
+    (recur $items (+ $i 1) (cgc-inline-filter (get $items $i) $candidates))))
+
+(defn cgc-inline-block-name [$name $candidates]
+  (let [[$key (c-name $name)]]
+    (if (null? (get $candidates $key)) $candidates (assoc $candidates $key nil))))
+
+(defn cgc-inline-filter [$value $candidates]
+  (cond
+    [(vector? $value) (cgc-inline-filter-items $value 0 $candidates)]
+    [(not (map? $value)) $candidates]
+    [true
+     (let [[$kind (get $value :kind)]]
+       (cond
+         [(or (= $kind "variable") (= $kind "pattern-variable"))
+          (cgc-inline-block-name (get $value :name) $candidates)]
+         [(= $kind "literal")
+          (if (= (get $value :type) "symbol")
+            (cgc-inline-block-name (get $value :value) $candidates)
+            $candidates)]
+         [(= $kind "keyword") $candidates]
+         [(= $kind "sexpr")
+          (cgc-inline-filter-items (get $value :args)
+            (if (= (get $value :op) "defn") 1 0) $candidates)]
+         [(or (= $kind "and") (= $kind "or"))
+          (cgc-inline-filter-items (get $value :args) 0 $candidates)]
+         [(and (= $kind "block") (= (get $value :type) "Array"))
+          (cgc-inline-filter-items (get-block-items $value) 0 $candidates)]
+         [true (cgc-inline-filter-items (vals $value) 0 $candidates)]))]))
+
+(defn cgc-inline-temp [$arg $i]
+  (let [[$name (str "__fl_inline_arg_" $i)]]
+    (if (str-includes $arg $name) (recur $arg (+ $i 1)) $name)))
+
+(defn cgc-inline-call [$op $cn $args]
+  (let [[$entry (get @cgc-inline-defns-atom $cn)]]
+    (if (and (not (null? $entry)) (= $op (get $entry :name))
+             (= (length $args) (get $entry :params)))
+      (let [[$count (length $args)]
+            [$arg-node (if (= $count 1) (get $args 0) nil)]
+            [$actual (cgc-small-int $arg-node)]
+            [$param (get $entry :param)]]
+        (if (null? (cgc-inline-body (get $entry :body) $param "__arg" $actual 3))
+          nil
+          (let [[$arg (if (= $count 1) (cgc $arg-node) "")]
+                [$temp (cgc-inline-temp $arg 0)]
+                [$body (cgc-inline-body (get $entry :body) $param $temp $actual 3)]]
+            ;; Argument evaluation precedes the callee frame, even when the
+            ;; parameter is unused. The proven body cannot throw or call back.
+            (str "(__extension__ ({ /* FX inline */ "
+                 (if (= $count 1) (str "FLValue " $temp " = " $arg "; ") "")
+                 "fl_push_frame_ln(\"" (c-esc $cn) "\", " (get $entry :line) "); "
+                 "fl_pop_frame(); " $body "; }))"))))
+      nil)))
+
 (defn cgc-dispatch [$op $args]
-  (let [[$entry (get cgc-fixed-stdlib $op)]]
-    (if (null? $entry)
-      (cgc-dispatch-special $op $args)
-      (cgc-fixed-call $op $entry $args))))
+  (let [[$optimized (cond
+                      [(or (= $op "not") (includes-item cgc-fold-arithmetic $op))
+                       (cgc-fold-literal $op $args)]
+                      [(or (= $op "length") (= $op "get")) (cgc-elide-vector $op $args)]
+                      [true nil])]
+        [$entry (get cgc-fixed-stdlib $op)]]
+    (cond
+      [(not (null? $optimized)) $optimized]
+      [(null? $entry) (cgc-dispatch-special $op $args)]
+      [true (cgc-fixed-call $op $entry $args)])))
 
 (defn cgc-range-arity-error [$op $min $max $actual]
   (str "fl_arity_range_error(\"" (c-esc $op) "\", " $min ", " $max ", " $actual ")"))
@@ -1524,7 +1718,8 @@
           (str "fl_arity_error(\"" (c-esc $op) "\", " $known-arity ", " (length $args) ")")]
          [(includes-item @known-fncall-targets-atom $cn) (cgc-fncall $cn $args)]
          [(and (null? $known-arity) (not (null? $native))) (cgc-fixed-call $op $native $args)]
-         [true (str $cn "(" (cgc-args $args) ")")]))]))
+         [true (let [[$inlined (cgc-inline-call $op $cn $args)]]
+                 (if (null? $inlined) (str $cn "(" (cgc-args $args) ")") $inlined))]))]))
 
 ;; ── S19/S20: fn lambda → static FLClosure 추출 (capture 지원) ──
 
@@ -1795,14 +1990,31 @@
 
 ;; ── defn (최상위) ──
 
+(defn cgc-type-guard [$name $position $code $value]
+  (if (= $code "*") $value
+    (str "fl_expect_arg(\"" (c-esc $name) "\", " $position ", '" $code "', " $value ")")))
+
+(defn cgc-typed-params [$name $params $codes $i $acc]
+  (if (>= $i (length $codes)) $acc
+    (let [[$code (char-at $codes $i)]]
+      (if (not (includes-item ["*" "s" "i" "F" "n" "B" "N" "v" "m" "r" "f"] $code))
+        (cgc-recur-error "invalid parameter type hint" nil)
+        (recur $name $params $codes (+ $i 1)
+          (if (= $code "*") $acc
+            (str $acc "    " (cgc-type-guard $name (+ $i 1) $code (get $params $i)) ";\n")))))))
+
+(defn cgc-defn-return [$name $result $value]
+  (str "    { FLValue __fl_ret__ = " $value "; fl_pop_frame(); return "
+       (cgc-type-guard $name 0 $result "__fl_ret__") "; }\n"))
+
 ;; defn 다중 body 처리: 중간 식은 (void)(expr);, 마지막만 return
-(defn cgc-defn-stmts [$args $i $acc]
+(defn cgc-defn-stmts [$args $name $result $i $acc]
   (if (>= $i (length $args)) $acc
   (let [[$last (= $i (- (length $args) 1))]
         [$c (cgc (get $args $i))]]
     (if $last
-      (str $acc "    { FLValue __fl_ret__ = " $c "; fl_pop_frame(); return __fl_ret__; }\n")
-      (cgc-defn-stmts $args (+ $i 1) (str $acc "    (void)(" $c ");\n"))))))
+      (str $acc (cgc-defn-return $name $result $c))
+      (cgc-defn-stmts $args $name $result (+ $i 1) (str $acc "    (void)(" $c ");\n"))))))
 
 ;; ── defn 직접재귀 TCO (goto 루프) ────────────────────────────────
 ;; A nested loop or function owns its own recur calls.
@@ -2218,14 +2430,15 @@
       (cgc-body-wr-goto $args $vars $label (+ $i 1) (str $acc (cgc $node) ";\n    "))))))
 
 ;; defn TCO body: 중간 식은 (void), 마지막만 return (recur는 goto)
-(defn cgc-defn-stmts-tco [$args $vars $label $i $acc]
+(defn cgc-defn-stmts-tco [$args $vars $label $name $result $i $acc]
   (if (>= $i (length $args)) $acc
   (let [[$last (= $i (- (length $args) 1))]
         [$node (get $args $i)]
         [$c (if $last (cgc-with-recur-goto $node $vars $label) (cgc $node))]]
     (if $last
-      (str $acc "    { FLValue __fl_ret__ = " $c "; fl_pop_frame(); return __fl_ret__; }\n")
-      (cgc-defn-stmts-tco $args $vars $label (+ $i 1) (str $acc "    (void)(" $c ");\n"))))))
+      (str $acc (cgc-defn-return $name $result $c))
+      (cgc-defn-stmts-tco $args $vars $label $name $result (+ $i 1)
+        (str $acc "    (void)(" $c ");\n"))))))
 
 (defn cgc-defn [$args]
   ;; P1-8: nested defn 추적 시작
@@ -2235,11 +2448,27 @@
           [$param-items (get-block-items (get $args 1))]
           [$ps (cgc-params $param-items)]
           [$pnames (cgc-fn-param-names $param-items 0 [])]
+          [$marker (get $args 2)]
+          [$typed (and (not (null? $marker)) (= (get $marker :op) "__fx_type_hints"))]
+          [$body-start (if $typed 3 2)]
+          [$hints (if $typed (get $marker :args) [])]
+          [$contract (if $typed (get (get $hints 0) :value) $name)]
+          [$codes (if $typed (get (get $hints 1) :value) "")]
+          [$result (if $typed (get (get $hints 2) :value) "*")]
+          [$_valid-hints
+            (if (and $typed
+                     (not (and (= (length $hints) 3)
+                               (string? $contract) (string? $codes)
+                               (= (length $codes) (length $pnames))
+                               (includes-item ["*" "s" "i" "F" "n" "B" "N" "v" "m" "r" "f"] $result))))
+              (cgc-recur-error "invalid defn type hint metadata" (get $marker :line))
+              nil)]
+          [$guards (cgc-typed-params $contract $pnames $codes 0 "")]
           ;; FL 소스 라인 번호 (에러 추적용)
           [$src-line (get (get $args 0) :line)]]
       (reset! outer-params-atom $pnames)
       (let [[$call-args (cgc-wrapper-call-args $param-items 0 "")]
-            [$has-recur (cgc-any-has-recur $args 2)]
+            [$has-recur (cgc-any-has-recur $args $body-start)]
             ;; #line 지시자 — nested defn에서는 생략 (P1-8 fix)
             [$line-directive (if (or $is-nested (null? $src-line)) ""
                                (str "#line " $src-line " \"<fl>\"\n"))]]
@@ -2253,16 +2482,22 @@
       (let [[$func-def (if $has-recur
         ;; TCO 경로: goto 루프로 직접재귀 제거
         (let [[$label (str "__fl_tco_" $name)]
-              [$stmts (cgc-defn-stmts-tco $args $pnames $label 2 "")]]
+              [$stmts (cgc-defn-stmts-tco $args $pnames $label $contract $result $body-start "")]
+              [$push (str "    fl_push_frame_ln(\"" $name "\", __LINE__);\n")]]
           (str $line-directive
                "FLValue " $name "(" $ps ") {\n"
-               "    fl_push_frame_ln(\"" $name "\", __LINE__);\n"
-               "    " $label ":;\n"
+               (if (= $guards "")
+                 (str $push "    " $label ":;\n")
+                 (str "    int __fl_typed_frame = 0;\n"
+                      "    " $label ":;\n"
+                      "    if (__fl_typed_frame) fl_pop_frame();\n"
+                      $guards $push "    __fl_typed_frame = 1;\n"))
                $stmts "}"))
         ;; 일반 경로
-        (let [[$stmts (cgc-defn-stmts $args 2 "")]]
+        (let [[$stmts (cgc-defn-stmts $args $contract $result $body-start "")]]
           (str $line-directive
                "FLValue " $name "(" $ps ") {\n"
+               $guards
                "    fl_push_frame_ln(\"" $name "\", __LINE__);\n"
                $stmts "}")))]]
         (let [[$result-str (if $is-nested
@@ -2416,6 +2651,7 @@
 
 (defn generate-c [$nodes]
   (let [[$fwd (cgc-forward-decls $nodes)]
+        [$_inline (reset! cgc-inline-defns-atom (cgc-inline-filter $nodes (cgc-inline-candidates $nodes)))]
         [$parts (cgc-top-level $nodes 0 "" "")]
         [$fns (get $parts :fns)]
         [$stmts (get $parts :stmts)]

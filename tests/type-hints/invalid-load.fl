@@ -1,0 +1,2 @@
+(load "legacy-model.fl")
+(legacy-title 42)

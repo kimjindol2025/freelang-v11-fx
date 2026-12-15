@@ -1,0 +1,6 @@
+(let [$error (try
+               (ffi-call "unused" "unused" "void" [] [])
+               (catch err (get err :type)))]
+  (if (= $error "FFIUnavailable")
+    (println "ffi-disabled=PASS")
+    (throw (str "expected FFIUnavailable, got " $error))))

@@ -234,6 +234,8 @@ static uint64_t map_hash(FLValue v) {
         double number = v.tag == FL_INT ? (double)v.i : v.f;
         if (number == 0) number = 0.0;
         memcpy(&h, &number, sizeof(h));
+    } else if (v.tag == FL_FOREIGN_POINTER) {
+        h ^= (uintptr_t)((FLForeignPointer*)v.obj)->address;
     } else {
         h ^= v.tag == FL_BOOL ? (uint64_t)v.b : (uint64_t)v.tag;
     }

@@ -1,0 +1,51 @@
+(require "model.fl" :as model)
+
+(defn greet [name:String]:String (str "Hello, " name))
+(defn name [] "global")
+(defn decorate [$name:String suffix] (str $name suffix))
+(defn interpolate [name:String]:String "#{$name}!")
+(defn by-capture [name:String]:Function (fn [] name))
+(defn pick [$flag:Bool $value]:String (if $flag "known" $value))
+(defn count-down [$n:Int acc:Int]:Int
+  (if (= $n 0) acc (recur (- $n 1) (+ acc 1))))
+(defn retry [$n:Int]:Int
+  (if (= $n 0) $n (recur (get ["wrong"] 0))))
+(defn from-loop [$n:Int]:Int
+  (loop [$i 0] (if (= $i $n) $i (recur (+ $i 1)))))
+(defn change-in-loop [word:String]:String
+  (loop [$value 0] (if (number? $value) (recur word) $value)))
+(defn change-parameter [value:String]:Int
+  (set! value 3)
+  value)
+(defn scale [$x:Number]:Number (+ $x 1))
+(defn fixed []:Bool true)
+(defn read-atom [$slot:Any]:Int @$slot)
+(defn no-hints [$x] $x)
+
+(let [$g greet
+      $m model/title
+      $closure (by-capture "Ada")
+      $bad-arg (try ($g (get [1] 0)) (catch err (get err :type)))
+      $bad-result (try (pick false (get [7] 0)) (catch err (get err :type)))
+      $bad-recur (try (retry 2) (catch err (get err :type)))
+      $bad-import (try ($m (get [2] 0)) (catch err (get err :type)))]
+  (if (and (= (greet "Kim") "Hello, Kim")
+           (= ($g "Lee") "Hello, Lee")
+           (= (decorate "x" 3) "x3")
+           (= (interpolate "Ada") "Ada!")
+           (= ($closure) "Ada")
+           (= (model/title "ok") "[ok]")
+           (= ($m "ok") "[ok]")
+           (= (pick true nil) "known")
+           (= (count-down 100000 0) 100000)
+           (= (from-loop 5) 5)
+           (= (change-in-loop "Ada") "Ada")
+           (= (change-parameter "x") 3)
+           (= (scale 2) 3) (= (scale 1.5) 2.5)
+           (fixed)
+           (= (read-atom (atom 5)) 5)
+           (= (no-hints 29) 29)
+           (= $bad-arg "TypeError") (= $bad-result "TypeError")
+           (= $bad-recur "TypeError") (= $bad-import "TypeError"))
+    (println "type-hints=PASS")
+    (throw "type hint regression")))

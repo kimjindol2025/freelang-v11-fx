@@ -1,0 +1,4 @@
+(defn bad [name:String]:String
+  (if (= name "Kim")
+    name
+    42))

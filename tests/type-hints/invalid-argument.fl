@@ -1,0 +1,2 @@
+(defn greet [name:String]:String (str "Hello, " name))
+(greet 42)

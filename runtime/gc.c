@@ -483,6 +483,13 @@ FLValue fl_heap_copy(FLValue v) {
                            .values = fl_heap_copy(src->values) };
         return (FLValue){ .tag = FL_RECORD, .obj = (FLObject*)dst };
     }
+    case FL_FOREIGN_POINTER: {
+        FLForeignPointer* dst = malloc(sizeof(*dst));
+        if (!dst) return fl_nil();
+        *dst = *(const FLForeignPointer*)v.obj;
+        dst->base.rc = 1;
+        return (FLValue){ .tag = FL_FOREIGN_POINTER, .obj = (FLObject*)dst };
+    }
     case FL_FN:
         /* 함수는 shared — RC++ */
         fl_heap_retain(v);
@@ -514,6 +521,7 @@ void fl_heap_release(FLValue v) {
     /* RC = 0 → 해제 */
     switch (v.tag) {
     case FL_STRING:
+    case FL_FOREIGN_POINTER:
         free(v.obj);
         break;
     case FL_VECTOR: {

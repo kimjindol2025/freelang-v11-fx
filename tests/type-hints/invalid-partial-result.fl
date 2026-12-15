@@ -1,0 +1,4 @@
+(defn bad [name:String flag:Bool]:String
+  (if flag
+    (get [name] 0)
+    42))

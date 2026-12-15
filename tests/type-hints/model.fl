@@ -1,0 +1,3 @@
+(ns model)
+(export title)
+(defn title [word:String]:String (str "[" word "]"))

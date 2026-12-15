@@ -7,6 +7,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+# Running the build frontend should not leave generated files by the source.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+from fx_packages import PackageError, resolve_package
+from fx_type_hints import TypeChecker, read_signature
+
 
 TOKEN = re.compile(r""";[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'[^'\n]*'|#\(|[()\[\]{}]|[^\s,;()\[\]{}"]+|["]""")
 NAME = r"[A-Za-z_][A-Za-z0-9_?!-]*"
@@ -19,7 +25,10 @@ FIELD_TYPES = {"any", "int", "float", "number", "bool", "nil", "string",
 
 
 class SourceError(Exception):
-    pass
+    def __init__(self, message, path=None, start=None):
+        super().__init__(message)
+        self.path = path
+        self.start = start
 
 
 @dataclass
@@ -27,6 +36,7 @@ class Form:
     token: re.Match
     children: list
     end: int
+    doc: str | None = None
 
     @property
     def text(self):
@@ -42,9 +52,10 @@ class Form:
 
 
 class Source:
-    def __init__(self, path):
+    def __init__(self, path, text=None, recover=False):
         self.path = path
-        self.text = path.read_text(encoding="utf-8")
+        self.text = path.read_text(encoding="utf-8") if text is None else text
+        self.original_text = self.text
         self.forms = []
         stack = []
         for token in TOKEN.finditer(self.text):
@@ -53,9 +64,13 @@ class Source:
                 continue
             form = Form(token, [], token.end())
             if text == '"':
+                if recover:
+                    break
                 self.fail(form, "닫히지 않은 문자열")
             if text in CLOSE.values():
                 if not stack or CLOSE[stack[-1].text] != text:
+                    if recover:
+                        continue
                     self.fail(form, f"짝이 맞지 않는 괄호 {text}")
                 stack.pop().end = token.end()
                 continue
@@ -63,11 +78,43 @@ class Source:
             if text in CLOSE:
                 stack.append(form)
         if stack:
-            self.fail(stack[-1], f"닫히지 않은 괄호 {stack[-1].text}")
+            if not recover:
+                self.fail(stack[-1], f"닫히지 않은 괄호 {stack[-1].text}")
+            for form in stack:
+                form.end = len(self.text)
+        self.tests = {}
+        self.read_declarations()
+
+    def read_declarations(self):
+        stack = [(form, True) for form in reversed(self.forms)]
+        masks = []
+        while stack:
+            form, top_level = stack.pop()
+            items = form.children
+            if form.head == "defn" and len(items) >= 5 and items[2].text.startswith('"') and items[3].text == "[":
+                doc = items.pop(2)
+                form.doc = doc.text
+                masks.append(doc)
+            if form.head == "deftest":
+                if not top_level or len(items) < 3 or not re.fullmatch(NAME, items[1].text):
+                    self.fail(form, "(deftest 이름 표현식 ...) 선언은 최상위에 있어야 합니다")
+                name = items[1].text
+                if name in self.tests:
+                    self.fail(items[1], f"중복된 테스트 {name}")
+                self.tests[name] = form
+            stack.extend((item, False) for item in reversed(items))
+        if masks:
+            self.text = self.replace(0, len(self.text), masks, lambda item:
+                                     re.sub(r"[^\n\r]", " ", item.text))
 
     def fail(self, form, message):
         line = self.text.count("\n", 0, form.start) + 1
-        raise SourceError(f"{self.path}:{line}: {message}")
+        raise SourceError(f"{self.path}:{line}: {message}", self.path, form.start)
+
+    def fail_type(self, form, message):
+        line = self.text.count("\n", 0, form.start) + 1
+        column = form.start - self.text.rfind("\n", 0, form.start)
+        raise SourceError(f"{self.path}:{line}:{column}: 타입 힌트: {message}", self.path, form.start)
 
     def compose(self, form, render):
         return self.replace(form.start, form.end, form.children, render)
@@ -95,6 +142,11 @@ class Module:
         self.aliases = {}
         self.records = {}
         self.unqualified = {}
+        self.hints = {}
+        self.legacy_hints = {}
+        self.hinted_forms = {}
+        self.parameter_references = {}
+        self.template_parameters = {}
         for form in source.forms:
             if form.head == "ns":
                 args = form.children[1:]
@@ -110,7 +162,7 @@ class Module:
             if len(form.children) < 2:
                 continue
             name = name_of(form.children[1])
-            if name.startswith(("__fx_module_", "__fx_record_")):
+            if name.startswith(("__fx_module_", "__fx_record_", "__fx_type_param_")):
                 source.fail(form, f"컴파일러 예약 이름 {name}")
             if name in declared and (self.isolated or is_record or name in self.records):
                 source.fail(form, f"중복된 선언 {name}")
@@ -134,6 +186,30 @@ class Module:
                     if name not in declared:
                         source.fail(item, f"선언되지 않은 내보내기 {name}")
                     self.exports[name] = self.names.get(name, name)
+        self.read_hints(source.forms, top_level=True)
+
+    def read_hints(self, forms, top_level=False):
+        for form in forms:
+            if form.head == "__fx_type_hints":
+                self.source.fail_type(form, "컴파일러 예약 구문입니다")
+            signature = read_signature(self.source, form)
+            if signature:
+                self.hinted_forms[form.start] = signature
+                if top_level:
+                    self.hints[signature.name] = signature
+            self.read_hints(form.children)
+
+    def function_hint(self, name):
+        qualified = QUALIFIED.fullmatch(name)
+        if qualified:
+            alias, member = qualified.groups()
+            target = self.aliases.get(alias)
+            if target and member in target.exports:
+                return target.hints.get(member)
+            return None
+        if name in self.declared:
+            return self.hints.get(name)
+        return self.legacy_hints.get(name)
 
     def read_fields(self, form):
         if len(form.children) != 3 or form.children[2].text != "[":
@@ -179,6 +255,9 @@ class Module:
                 self.source.fail(form, f"{head} 생성자에는 인자가 {count}개 필요합니다")
 
     def resolve(self, text, form, local):
+        replacement = self.parameter_references.get(form.start)
+        if replacement is not None:
+            return replacement
         name = text.lstrip("$@")
         prefix = text[:len(text) - len(name)]
         qualified = QUALIFIED.fullmatch(name)
@@ -197,14 +276,40 @@ class Module:
     def render(self, form, local=frozenset()):
         source = self.source
         if form.text.startswith('"'):
-            return TEMPLATE.sub(
-                lambda match: match[1] + self.resolve(match[2], form, local) + "}", form.text)
+            parameters = self.template_parameters.get(form.start, {})
+
+            def render_template(match):
+                target = parameters.get(match[2].removeprefix("$"))
+                resolved = "$" + target if target else self.resolve(match[2], form, local)
+                return match[1] + resolved + "}"
+
+            return TEMPLATE.sub(render_template, form.text)
         if form.text not in CLOSE:
             return self.resolve(form.text, form, local)
         items = form.children
         if form.head in {"ns", "require", "import", "export", "load"} | RECORD_FORMS:
             source.fail(form, f"{form.head} 선언은 최상위에서만 사용할 수 있습니다")
         self.check_constructor(form, local)
+        signature = self.hinted_forms.get(form.start)
+        if signature:
+            params = items[2]
+            names = {p.name for p in signature.parameters}
+            replacements = {item.start: "$" + param.native_name
+                            for item, param in zip(params.children, signature.parameters)}
+            declaration = source.compose(params, lambda item: replacements[item.start])
+
+            def render_typed(item):
+                if item is params:
+                    return declaration + " " + signature.metadata()
+                if item is items[0]:
+                    return item.text
+                if item is items[1]:
+                    return self.render(item, local)
+                if signature.body_index == 4 and item is items[3]:
+                    return ""
+                return self.render(item, local | names)
+
+            return source.compose(form, render_typed)
         if form.head in {"defn", "fn", "lambda"} and len(items) > 1:
             param_index = 2 if form.head == "defn" else 1
             if len(items) > param_index and items[param_index].text == "[":
@@ -266,12 +371,16 @@ class Module:
 
 
 class Frontend:
-    def __init__(self):
+    def __init__(self, overlays=None, test_file=None, index_file=None):
         self.active = set()
         self.modules = {}
         self.source_indices = {}
         self.loaded = set()
         self.unscoped_names = set()
+        self.legacy_hints = {}
+        self.overlays = overlays if overlays is not None else {}
+        self.test_file = test_file
+        self.index_file = index_file
 
     def verify_isolation(self):
         for module in self.modules.values():
@@ -289,7 +398,7 @@ class Frontend:
             return self.modules[path], ""
         if not isolated and path in self.loaded:
             return None, ""
-        source = Source(path)
+        source = Source(path, self.overlays.get(path), recover=path == self.index_file)
         # Use canonical paths only to recognize repeated visits. The emitted
         # identity is the deterministic source ordinal in this compilation.
         source_index = self.source_indices.setdefault(path, len(self.source_indices))
@@ -299,6 +408,8 @@ class Frontend:
         else:
             self.loaded.add(path)
             self.unscoped_names.update(module.declared)
+            self.legacy_hints.update(module.hints)
+            module.legacy_hints = self.legacy_hints
         self.active.add(path)
         dependencies = []
         for form in source.forms:
@@ -315,27 +426,63 @@ class Frontend:
             module.aliases[alias] = target
             dependencies.append(output)
 
+        # Resolve legacy declarations before checking the caller's code, but
+        # keep each inlined file at the original load site in the output.
+        legacy_outputs = {}
+        for form in source.forms:
+            if form.head != "load":
+                continue
+            if module.isolated:
+                source.fail(form, "격리된 모듈에서는 load 대신 require를 사용하세요")
+            if len(form.children) != 2:
+                source.fail(form, '(load "경로") 형식이 필요합니다')
+            _, output = self.expand(self.path_argument(source, form.children[1], legacy=True))
+            legacy_outputs[form.start] = output
+
+        if path == self.index_file:
+            self.active.remove(path)
+            return module, ""
+
+        if module.hinted_forms or module.legacy_hints or any(target.hints for target in module.aliases.values()):
+            TypeChecker(module).check()
+
         def render(form):
-            if form.head in {"ns", "export", "require", "import"}:
+            if form.head in {"ns", "export", "require", "import", "deftest"}:
                 return "\n" * source.text.count("\n", form.start, form.end)
             if form.head in RECORD_FORMS:
                 if len(form.children) < 2:
                     source.fail(form, f"{form.head}에 이름이 필요합니다")
                 return module.record_definition(form)
             if form.head == "load":
-                if module.isolated:
-                    source.fail(form, "격리된 모듈에서는 load 대신 require를 사용하세요")
-                if len(form.children) != 2:
-                    source.fail(form, '(load "경로") 형식이 필요합니다')
-                _, output = self.expand(self.path_argument(source, form.children[1], legacy=True))
-                return "\n" + output + "\n"
-            if not module.isolated and not module.aliases and not module.records:
+                return "\n" + legacy_outputs[form.start] + "\n"
+            if not module.isolated and not module.aliases and not module.records and not module.hinted_forms:
                 return source.text[form.start:form.end]
             return module.render(form)
 
         output = source.replace(0, len(source.text), source.forms, render)
+        if path == self.test_file:
+            output += self.test_runner(module)
         self.active.remove(path)
         return module, "\n".join([*filter(None, dependencies), output])
+
+    @staticmethod
+    def test_runner(module):
+        source = module.source
+        if not source.tests:
+            raise SourceError(f"{source.path}: no deftest declarations")
+        checks = []
+        for name, form in source.tests.items():
+            body = " ".join(module.render(item) for item in form.children[2:])
+            checks.append(
+                f'(let [$__fx_test_error (try (if (do {body}) nil "false or nil result") '
+                '(catch $__fx_test_caught (str $__fx_test_caught)))] '
+                f'(if (nil? $__fx_test_error) (do (println "PASS {name}") 0) '
+                f'(do (println (str "FAIL {name}: " $__fx_test_error)) 1)))'
+            )
+        bindings = " ".join(f"$__fx_test_count_{i} {check}" for i, check in enumerate(checks))
+        failures = " ".join(f"$__fx_test_count_{i}" for i in range(len(checks)))
+        return (f'\n(let [{bindings}] (if (> (+ 0 {failures}) 0) '
+                '(throw "FX tests failed") (println "All FX tests passed")))\n')
 
     @staticmethod
     def path_argument(source, form, legacy=False):
@@ -346,13 +493,19 @@ class Frontend:
             value = text[1:-1]
         else:
             source.fail(form, "모듈 경로는 문자열이어야 합니다")
+        if value.startswith("pkg:") and not legacy:
+            try:
+                return resolve_package(source.path, value[4:])
+            except (OSError, ValueError, PackageError) as exc:
+                source.fail(form, str(exc))
         return source.path.parent / value
 
 
 if __name__ == "__main__":
     try:
-        frontend = Frontend()
-        _, output = frontend.expand(Path(sys.argv[1]))
+        path = Path(sys.argv[1]).resolve()
+        frontend = Frontend(test_file=path if "--test" in sys.argv[3:] else None)
+        _, output = frontend.expand(path)
         frontend.verify_isolation()
         Path(sys.argv[2]).write_text(output, encoding="utf-8")
     except (OSError, UnicodeError, SourceError, RecursionError) as exc:

@@ -1,0 +1,66 @@
+(defn require-value [$label $value $expected]
+  (if (= $value $expected)
+    (println (str $label "=PASS"))
+    (throw (str $label ": expected " $expected ", got " $value))))
+
+(defn fold-result [] (+ (* 6 7) (- 4 1)))
+(defn fold-zero [] (- 4 4))
+(defn fold-not [] (not 0))
+(defn large-int [] (+ 9223372036854775806 1))
+(defn runtime-divide [] (/ 14 0))
+(defn runtime-bad-multiply [] (* false 3))
+(defn runtime-octal [] (+ 010 1))
+(defn vector-length [] (length [11 true nil]))
+(defn vector-index [] (get [17 24 35] 1))
+(defn vector-absent [] (get [] -1))
+(defn vector-bad-index [] (get [1 2] "0"))
+
+(defn choose-once [$input] (if $input $input false))
+(defn ignore-arg [$unused] 19)
+(defn square-small [$input] (* $input $input))
+(defn pure-constant [] 71)
+(defn use-global [$anything] (str "seen " $anything))
+(defn decrement [$input:Int]:Int (- $input 1))
+(defn repeat-tco [$n $value]
+  (if (= $n 0) $value (recur (- $n 1) (+ $value 1))))
+(defn from-value [] 29)
+(defn hide-when-bound [$value] (not $value))
+
+(defn check-failure [$label $thunk]
+  (require-value $label (try (do ($thunk) false) (catch err true)) true))
+
+(require-value "fold" (fold-result) 45)
+(require-value "fold-zero" (fold-zero) 0)
+(require-value "fold-not" (fold-not) true)
+(require-value "large-int" (large-int) 9223372036854775807)
+(require-value "raw-integer-spelling" (runtime-octal) 9)
+(check-failure "divide-error" (fn [] (runtime-divide)))
+(check-failure "multiply-error" (fn [] (runtime-bad-multiply)))
+(require-value "vector-length" (vector-length) 3)
+(require-value "vector-index" (vector-index) 24)
+(require-value "vector-absent" (null? (vector-absent)) true)
+(check-failure "vector-type-error" (fn [] (vector-bad-index)))
+
+(let [$changes (atom 0) $__fl_inline_arg_0 15]
+  (require-value "inline-argument-once" (choose-once (swap! $changes + 1)) 1)
+  (require-value "inline-unused-argument" (ignore-arg (swap! $changes + 1)) 19)
+  (require-value "inline-effect-count" (deref $changes) 2)
+  (require-value "inline-hygiene" (choose-once $__fl_inline_arg_0) 15)
+  (require-value "inline-integer" (square-small 12) 144)
+  (require-value "inline-no-args" (pure-constant) 71)
+  (require-value "inline-integer-large-fallback" (square-small 100000000) 10000000000000000)
+  (require-value "vector-preserves-effect" (length [(swap! $changes + 1) 33]) 2)
+  (require-value "effect-count" (deref $changes) 3)
+  (require-value "vector-escaping" (get [100 101] (deref (atom 1))) 101)
+  (require-value "typed-call" (decrement $__fl_inline_arg_0) 14)
+  (check-failure "typed-error" (fn [] (decrement (get [false] 0))))
+  (require-value "tco" (repeat-tco 100000 0) 100000)
+  (require-value "ordinary-return" (use-global "value") "seen value"))
+
+(let [$f from-value]
+  (require-value "indirect" ($f) 29))
+(require-value "original-function" (hide-when-bound true) false)
+(let [$hide-when-bound (fn [$arg] $arg)]
+  (require-value "local-shadow" (hide-when-bound 9) 9))
+
+(println "optimizer=PASS")

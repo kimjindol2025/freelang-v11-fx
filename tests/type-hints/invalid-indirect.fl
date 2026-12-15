@@ -1,0 +1,3 @@
+(defn greet [name:String] (str "Hello, " name))
+(let [$g greet $known 42]
+  ($g $known))

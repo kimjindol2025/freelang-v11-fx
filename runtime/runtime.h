@@ -42,7 +42,8 @@ typedef enum {
     FL_VECTOR,
     FL_MAP,
     FL_FN,
-    FL_RECORD
+    FL_RECORD,
+    FL_FOREIGN_POINTER
 } FLTag;
 
 typedef struct FLObject FLObject;
@@ -104,6 +105,11 @@ typedef struct {
     FLValue schema;  /* [type name, field names, field types, optional declaration ID] */
     FLValue values;
 } FLRecord;
+
+typedef struct {
+    FLObject base;
+    void* address;
+} FLForeignPointer;
 
 FLValue fl_record_make(FLValue schema, FLValue values);
 FLValue record_get(FLValue record, FLValue field);
@@ -590,6 +596,23 @@ extern __thread FLTryFrame fl_try_stack[FL_TRY_MAX];
 extern __thread int fl_try_top;
 void fl_throw(FLValue err);
 FLValue fl_make_error(const char* type, const char* msg);
+
+#ifdef FL_ENABLE_FFI
+FLValue fl_ffi_call(FLValue library, FLValue symbol, FLValue result_type,
+                    FLValue argument_types, FLValue arguments);
+#else
+static inline FLValue fl_ffi_call(FLValue library, FLValue symbol, FLValue result_type,
+                                  FLValue argument_types, FLValue arguments) {
+    (void)library;
+    (void)symbol;
+    (void)result_type;
+    (void)argument_types;
+    (void)arguments;
+    fl_throw(fl_make_error("FFIUnavailable", "ffi-call requires a build with FX_ENABLE_FFI=1"));
+    return fl_nil();
+}
+#endif
+
 /* throw 시 FL 소스 라인 추적 (cgc-main이 설정, uncaught handler가 출력) */
 extern int __fl_throw_line;
 /* 콜스택 추적 */

@@ -1,0 +1,74 @@
+(define fixture (env-get "FX_FFI_FIXTURE"))
+
+(defn require-equal [$label $actual $expected]
+  (if (= $actual $expected)
+    (println (str $label "=PASS"))
+    (throw (str $label " expected " $expected ", got " $actual))))
+
+(defn require-error [$label $kind $thunk]
+  (require-equal $label (try ($thunk) (catch err (get err :type))) $kind))
+
+(require-equal "int" (ffi-call fixture "fx_test_subtract" "int" ["int" "int"] [-14 17]) -31)
+(require-equal "float" (ffi-call fixture "fx_test_float" "float" ["int" "float" "double"] [1 0.25 0.5]) 1.75)
+(require-equal "double" (ffi-call fixture "fx_test_double" "double" ["double" "int"] [8.5 2]) 4.25)
+(require-equal "stack-arguments"
+  (ffi-call fixture "fx_test_many" "double"
+    ["int" "int" "int" "int" "int" "int" "int" "float" "double"] [1 2 3 4 5 6 7 0.5 1.25]) 29.75)
+
+(let [$original "abc"
+      $returned (ffi-call fixture "fx_test_edit" "char*" ["char*"] [$original])
+      $label (ffi-call fixture "fx_test_label" "char*" [] [])
+      $pointer (ffi-call fixture "fx_test_pointer" "void*" [] [])
+      $holder (atom {"ptr" $pointer})]
+  (require-equal "string-copy" $returned "Xbc")
+  (require-equal "string-immutable" $original "abc")
+  (require-equal "void-return" (null? (ffi-call fixture "fx_test_set" "void" ["int"] [42])) true)
+  (require-equal "static-string-copy" $label "ab")
+  (require-equal "static-string-current" (ffi-call fixture "fx_test_label" "char*" [] []) "zb")
+  (require-equal "pointer-repr" (str $pointer) "#<foreign-pointer>")
+  (require-equal "pointer-equality" (= $pointer (ffi-call fixture "fx_test_pointer" "void*" [] [])) true)
+  (require-equal "pointer-in-atom"
+    (ffi-call fixture "fx_test_deref" "int" ["void*"] [(get (deref $holder) "ptr")]) 42)
+  (require-equal "pointer-as-key"
+    (get (assoc {} $pointer 42) (ffi-call fixture "fx_test_pointer" "void*" [] [])) 42)
+  (let [$carried (loop [$i 0 $p nil]
+                   (if (= $i 4096) $p
+                     (do (str-repeat "tmp" 512)
+                         (recur (+ $i 1) (ffi-call fixture "fx_test_pointer" "void*" [] [])))))]
+    (require-equal "pointer-after-loop-gc"
+      (ffi-call fixture "fx_test_deref" "int" ["void*"] [$carried]) 42)))
+
+(require-equal "null-string" (null? (ffi-call fixture "fx_test_edit" "char*" ["char*"] [nil])) true)
+(require-equal "null-pointer" (null? (ffi-call fixture "fx_test_null" "void*" [] [])) true)
+(require-equal "null-pointer-arg" (ffi-call fixture "fx_test_deref" "int" ["void*"] [nil]) -1)
+
+(let [$owned (ffi-call fixture "fx_test_allocate" "void*" ["int"] [57])]
+  (require-equal "native-allocation" (ffi-call fixture "fx_test_deref" "int" ["void*"] [$owned]) 57)
+  (require-equal "native-release" (null? (ffi-call fixture "fx_test_release" "void" ["void*"] [$owned])) true))
+
+(require-error "missing-library" "FFILoadError"
+  (fn [] (ffi-call (str fixture ".missing") "missing" "int" [] [])))
+(require-error "missing-symbol" "FFISymbolError"
+  (fn [] (ffi-call fixture "fx_test_missing" "int" [] [])))
+(require-error "invalid-return" "FFISignatureError"
+  (fn [] (ffi-call fixture "fx_test_pointer" "object" [] [])))
+(require-error "invalid-parameter" "FFISignatureError"
+  (fn [] (ffi-call fixture "fx_test_deref" "int" ["void"] [nil])))
+(require-error "signature-arity" "ArityError"
+  (fn [] (ffi-call fixture "fx_test_deref" "int" ["void*"] [])))
+(require-error "public-arity" "ArityError"
+  (fn [] (ffi-call fixture)))
+(require-error "wrong-int-type" "TypeError"
+  (fn [] (ffi-call fixture "fx_test_subtract" "int" ["int" "int"] ["1" 0])))
+(require-error "int-overflow" "TypeError"
+  (fn [] (ffi-call fixture "fx_test_subtract" "int" ["int" "int"] [4294967296 0])))
+(require-error "float-overflow" "TypeError"
+  (fn [] (ffi-call fixture "fx_test_float" "float" ["int" "float" "double"] [0 (* 10000000000000000000.0 100000000000000000000.0) 0.0])))
+(require-error "wrong-string-type" "TypeError"
+  (fn [] (ffi-call fixture "fx_test_edit" "char*" ["char*"] [42])))
+(require-error "numeric-pointer" "TypeError"
+  (fn [] (ffi-call fixture "fx_test_deref" "int" ["void*"] [1])))
+(require-error "temporary-buffer-pointer" "FFIPointerError"
+  (fn [] (ffi-call fixture "fx_test_alias" "void*" ["char*"] ["abc"])))
+
+(println "ffi=PASS")

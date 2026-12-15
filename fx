@@ -7,6 +7,7 @@
  *   fx build [file]      빌드 (기본: server.fl)
  *   fx run [file]        빌드 + 실행
  *   fx check [file]      문법 검사
+ *   fx install | lsp | doc | test
  *   fx info              현재 프로젝트 정보
  *   fx version           버전 정보
  */
@@ -81,6 +82,7 @@ function cmdNew(name) {
     status: 'todo',
     entry: 'server.fl',
     binary: name,
+    dependencies: {},
     commands: {
       build: 'fx build',
       run:   'fx run',
@@ -88,7 +90,7 @@ function cmdNew(name) {
   }, null, 2));
 
   // .gitignore
-  fs.writeFileSync(path.join(dir, '.gitignore'), `${name}\n*.o\n/tmp/\n`);
+  fs.writeFileSync(path.join(dir, '.gitignore'), `${name}\n*.o\n/tmp/\n/.fx/\n`);
 
   console.log(ok(`${name}/ 프로젝트 생성 완료`));
   console.log(inf(`cd ${name} && fx run`));
@@ -165,6 +167,16 @@ function findEntry() {
   return 'server.fl';
 }
 
+function cmdTool(command, args) {
+  if ((command === 'doc' || command === 'test') && args.length === 0) {
+    args = [findEntry()];
+  }
+  const tool = path.join(FX_ROOT, 'scripts', 'fx_tools.py');
+  const result = spawnSync('python3', [tool, command, ...args], { stdio: 'inherit' });
+  if (result.error) console.error(err(result.error.message));
+  process.exit(result.status ?? 1);
+}
+
 /* ── 메인 ─────────────────────────────────────── */
 
 const [,, cmd, ...args] = process.argv;
@@ -174,6 +186,10 @@ switch (cmd) {
   case 'build':   cmdBuild(args[0]);   break;
   case 'run':     cmdRun(args[0]);     break;
   case 'check':   cmdCheck(args[0]);   break;
+  case 'install':
+  case 'lsp':
+  case 'doc':
+  case 'test':    cmdTool(cmd, args); break;
   case 'info':    cmdInfo();           break;
   case 'version':
   case '-v':
@@ -185,6 +201,10 @@ switch (cmd) {
   ${c.cyan}fx build${c.reset}         빌드 (→ ELF 바이너리)
   ${c.cyan}fx run${c.reset}           빌드 + 즉시 실행
   ${c.cyan}fx check${c.reset}         문법 검사
+  ${c.cyan}fx install${c.reset}       프로젝트 의존성 설치
+  ${c.cyan}fx lsp${c.reset}           stdio 언어 서버
+  ${c.cyan}fx doc [file]${c.reset}    공개 함수 Markdown 문서
+  ${c.cyan}fx test [file]${c.reset}   deftest 실행
   ${c.cyan}fx info${c.reset}          프로젝트 정보
   ${c.cyan}fx version${c.reset}       버전 정보
 `);
