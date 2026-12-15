@@ -101,3 +101,73 @@ npm install esbuild --no-save && node scripts/build.js   # bootstrap.js 재생�
 
 `stdlib/` 는 이 리포에 미포함(운영 `freelang-v11/stdlib` 에서 링크·복사).
 실행: `node bootstrap.js run <file.fl>` (stdlib 필요).
+
+### 네이티브 표준 함수의 호출 계약
+
+현재 셀프호스트 CGC를 빌드하고 지정하면 아래 호출 계약을 검증할 수 있습니다.
+
+```bash
+./fl-build.sh self/cgc-main.fl /tmp/fx-cgc
+CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
+./fl-build.sh clean all
+```
+
+`clean all`은 임시 디렉터리에서 CGC를 새로 빌드하고 셀프호스트 고정점을 검증합니다.
+
+현재 소스로 빌드한 CGC에서는 고정 인자 표준 함수에 인자를 너무 적게
+또는 많이 전달하면 FX 런타임에서 `ArityError`를 발생시킵니다.
+문자열, 컬렉션, 수치 함수 등의 시그니처에 인자 타입이 맞지 않으면
+`TypeError`를 발생시킵니다. 두 오류는 `try` / `catch`로 처리할 수
+있으며, 오류 맵의 `:type`과 `:message`로 구분합니다. 가변 인자 특수
+형식과 직접 호출하는 C 확장은 각자의 시그니처를 따릅니다.
+
+- `(get {} :missing)`, 범위를 벗어난 유효한 정수 인덱스, `(first [])`는
+  `nil`입니다. `(get nil :key)`나 `(get [1] "0")`는 `TypeError`입니다.
+  `str-index-of`는 유효한 문자열에서 검색어가 없으면 `-1`을 반환합니다.
+- `(str-join "," ["a" "b"])`는 `"a,b"`입니다. 빈 벡터는 `""`을 반환하며,
+  구분자나 원소가 문자열 타입이 아니면 `TypeError`입니다. `join`은
+  벡터와 구분자를 반대 순서로 받습니다.
+- `(memory-stats)`는 인자 없이 런타임의 메모리 통계 맵을 반환합니다.
+  벡터는 `[...]` 또는 `(list ...)`, 맵은 `{...}`로 생성합니다.
+  `vector`, `array`, `hash-map`은 네이티브 내장 생성자 이름이 아닙니다.
+  레거시 `zip-with`는 현재 두 벡터를 받는 `zip` 별칭입니다.
+
+`recur`는 가장 가까운 `loop`, `for` 또는 `defn`의 꼬리 위치에서
+그 반복 변수 또는 매개변수에 대응하는 인자를 받습니다. `for`에서는
+현재 원소에 대한 본문을 새 반복 변수 값으로 다시 실행합니다. 람다
+자체에 대한 `recur`는 컴파일 오류이며, 람다 안의 명시적 `loop`나
+`for`는 독립적인 반복 경계를 만듭니다.
+
+### 모듈과 구조체 (네이티브 FX)
+
+`fx build`, `fx run`, `fx check` 및 `fl-build.sh`는 모듈과 구조체를
+일반 FX 코드로 변환한 후 CGC에 전달합니다.
+
+```clojure
+;; model.fl
+(ns model)
+(defstruct User [[name string] [age int]])
+(export User)
+
+;; main.fl
+(require "model.fl" :as model)
+(let [$original (model/User "Ada" 30)
+      $updated (assoc $original :age 31)]
+  (println (get $original :age)) ; 30
+  (println (get $updated :age))) ; 31
+```
+
+- `require`와 `import`는 상대 경로를 해당 선언이 있는 파일에서 해석합니다.
+  별칭을 생략하면 `ns` 이름 또는 파일 이름을 사용합니다. 호출은
+  `(alias/function ...)`, 전역 값은 `$alias/value` 형식입니다.
+  `export`로 공개한 이름만 가져올 수 있으며, 같은 파일은 한 번 초기화됩니다.
+  기존 `load`는 레거시 파일의 공용 스코프 인라인을 계속 지원합니다.
+- `(defstruct User [name age])`의 필드는 모든 값을 받으며, `[age int]`처럼
+  타입을 지정할 수 있습니다. 지원 타입은 `any`, `int`, `float`, `number`,
+  `bool`, `nil`, `string`, `vector`, `map`, `function`, `record`입니다.
+  생성자의 인자 순서는 필드 선언 순서입니다. 생성자를 직접 호출할 때는
+  컴파일 전에 인자 개수를 확인합니다.
+- `get`과 `assoc`는 문자열 및 키워드 필드 이름을 받습니다.
+  `record-get`과 `record-set`은 구조체 전용입니다.
+  미정의 필드는 `FieldError`, 필드나 대상의 타입 불일치는 `TypeError`를 발생시킵니다.
+  갱신은 새 구조체를 반환합니다.

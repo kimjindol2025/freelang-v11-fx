@@ -1,0 +1,46 @@
+;; Repeat large RC-heap copies from one arena value, so RSS measures the
+;; replacement of atom contents instead of arena allocation in the loop.
+(defstruct Payload [[data map]])
+
+(defn replace-many [$slot $payload $count]
+  (loop [$i 0]
+    (if (= $i $count)
+      $i
+      (do
+        (reset! $slot $payload)
+        (recur (+ $i 1))))))
+
+(let [$text (str-repeat "x" 65536)
+      $payload (Payload {"data" [$text 42]})
+      $survivor (atom $payload)
+      $slot (atom $payload)
+      $warmup (replace-many $slot $payload 512)
+      $before (get (memory-stats) "rss_kb")
+      $first (replace-many $slot $payload 4096)
+      $middle (get (memory-stats) "rss_kb")
+      $second (replace-many $slot $payload 4096)
+      $last (get (memory-stats) "rss_kb")
+      $live (get (get (deref $survivor) :data) "data")
+      $current (get (get (deref $slot) :data) "data")]
+  (if (and (= $first 4096) (= $second 4096)
+           (= (length (get $live 0)) 65536) (= (get $live 1) 42)
+           (= (get $current 0) $text) (= (get $current 1) 42))
+    (println "live-values=PASS")
+    (throw "atom heap replacement lost a live value"))
+  (println (str "rss-kb=" $before "," $middle "," $last))
+  (if (and (> $before 0) (> $middle 0) (> $last 0)
+           (< (- $middle $before) 8192)
+           (< (- $last $before) 8192))
+    (println "rc-reclamation=PASS")
+    (throw "atom heap RSS increased by 8 MiB or more")))
+
+(let [$slot (atom (Payload {"data" [(str-repeat "a" 65536) 42]}))
+      $old (deref $slot)
+      $child (get (get $old :data) "data")]
+  (reset! $slot nil)
+  (if (and (= (length (get $child 0)) 65536)
+           (= (get (get $child 0) 0) "a")
+           (= (get (get (get $old :data) "data") 1) 42)
+           (null? (deref $slot)))
+    (println "deref-after-reset=PASS")
+    (throw "reset! invalidated the old deref value")))

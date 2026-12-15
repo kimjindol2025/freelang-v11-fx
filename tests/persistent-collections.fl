@@ -1,0 +1,22 @@
+(defn push-many [$n]
+  (loop [$i 0 $v []]
+    (if (= $i $n) $v (recur (+ $i 1) (push $v $i)))))
+
+(defn assoc-many [$n]
+  (loop [$i 0 $m {}]
+    (if (= $i $n) $m (recur (+ $i 1) (assoc $m $i $i)))))
+
+(let [$v (push-many 5000)
+      $next (push $v 5000)
+      $m (assoc-many 2000)
+      $updated (assoc $m 1024 -1)
+      $added (assoc $m 2000 42)]
+  (println (str (length $v) ":" (get $v 4096) ":" (get $next 5000)))
+  (println (str (length $m) ":" (get $m 1024) ":" (get $updated 1024)
+                ":" (get $added 2000) ":" (length $added))))
+
+(let [$a (atom (assoc {} "items" (push-many 18)))
+      $m (deref $a)
+      $v (get $m "items")
+      $next (push $v 18)]
+  (println (str (length $v) ":" (get $next 18) ":" (get (assoc $m "extra" 42) "extra"))))

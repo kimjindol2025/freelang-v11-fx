@@ -405,3 +405,37 @@ const char* ks = (key.tag == FL_STRING && key.obj)
 ---
 
 *작성: Claude Code 2026-06-16*
+
+---
+
+## 7. 2026-12-15 FX 언어 검수 추가 발견 사항 (실측 기반)
+
+> **검수 기준**: `bootstrap/stage0.c` 빌드 컴파일러 + `runtime/*.c` + 실측 테스트
+
+### 신규 확인된 버그 및 한계
+
+#### BUG-11 — 문자열 보간 `#{$var}` 컴파일 오류 (HIGH)
+- **재현**: `(println (str "hello #{$g}"))` → C 코드에 `$g`가 그대로 방출되어 gcc 컴파일 에러 (`error: ‘$g’ undeclared`).
+
+#### BUG-12 — 비-HTTP 컨텍스트(CLI/루프) 메모리 누수 및 O(N²) 컬렉션 (CRITICAL)
+- **위치**: `runtime/gc.c`, `runtime/core.c:178`, `runtime/collection.c:98-193`
+- **원인**:
+  1. Arena GC는 HTTP 요청(`fl_arena_begin`/`fl_arena_end`) 단위에서만 리셋되며, 일반 `main`/CLI 루프에서는 `malloc()` 폴백으로 영구 누수됨.
+  2. `fl_add` 문자열 연결(`+`)이 `fl_arena_alloc`이 아닌 `malloc()`을 직접 호출해 HTTP 요청 내에서도 누수됨.
+  3. `fl_vec_push`와 `fl_map_set`이 매 호출마다 전체 배열/엔트리를 복사(copy-semantics)하며 `FLMap`이 해시테이블이 아닌 선형 탐색($O(n)$)이므로 루프 누적 시 $O(N^2)$ 시간·메모리 소모.
+- **실측**: `vec-push` 5,000회 + `map-assoc` 2,000회 + 문자열 `+` 20,000회 실행 시 **Max RSS = 266,304 KB (~260 MB)**, `vec-push 5k = 134ms`, `map-assoc 2k = 80ms`.
+
+#### BUG-13 — 파서/컴파일러 무음 통과 및 오류 진단 부재 (HIGH)
+- **재현**:
+  1. 닫히지 않은 문자열/괄호 `(println "unclosed` 입력 시 `cgc-stage0`이 에러 없이 `exit 0`으로 불완전한 C 파일을 생성.
+  2. `(catch [$e] ...)` 등 잘못된 바인딩 형태나 미정의 함수 `(unknown-fn 1 2)` 호출을 컴파일러가 차단하지 않고 gcc 단계로 떠넘김.
+  3. `(str-join ["x" "y" "z"] "-")`처럼 인자 순서/타입이 어긋나면 TypeError 없이 빈 문자열 `""`을 무음 반환.
+
+#### BUG-14 — `memory-stats` 미매핑 (LOW)
+- **위치**: `runtime/gc.c:286` (`fl_memory_stats`) vs `runtime/aliases.c`
+- **원인**: `fl_memory_stats`가 런타임에 존재하나 `memory-stats` 심볼 매핑이 누락되어 `implicit declaration of function ‘memory_stats’` 컴파일 오류 발생.
+
+### 재확인 결과 (기존 보고서 대비 상태 변화)
+- **BUG-02 (`try-finally`)**: `stage0` 실측 결과 `finally` 블록 정상 실행 확인.
+- **BUG-03 (`let` 섀도잉)**: `stage0` 실측 결과 중첩 `let` 섀도잉 정상 컴파일·실행 확인 (`2` 출력).
+- **BUG-07 (`lambda` 내 `recur`)**: 여전히 `nil`을 무음 반환하는 버그 재현됨.

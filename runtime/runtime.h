@@ -41,11 +41,13 @@ typedef enum {
     FL_STRING,
     FL_VECTOR,
     FL_MAP,
-    FL_FN
+    FL_FN,
+    FL_RECORD
 } FLTag;
 
 typedef struct FLObject FLObject;
 typedef struct Arena Arena;
+typedef struct FLLoopGC FLLoopGC;
 
 typedef struct {
     FLTag tag;
@@ -75,11 +77,16 @@ typedef struct {
     FLValue val;
 } FLMapEntry;
 
+typedef struct FLIndexNode FLIndexNode;
+typedef struct FLMapIndex FLMapIndex;
+typedef struct FLMapLookup FLMapLookup;
+
 typedef struct {
     FLObject  base;   /* type = FL_VECTOR */
     uint32_t  len;
     uint32_t  cap;
     FLValue*  data;
+    FLIndexNode* root;
 } FLVector;
 
 typedef struct {
@@ -87,9 +94,25 @@ typedef struct {
     uint32_t    len;
     uint32_t    cap;
     FLMapEntry* entries;
-    uint32_t    index_cap;
-    int32_t*    index;       /* open-addressing index; -1 means empty */
+    FLIndexNode* ordered;
+    FLMapIndex* index;
+    FLMapLookup* lookup;
 } FLMap;
+
+typedef struct {
+    FLObject base;
+    FLValue schema;  /* [type name, field names, field types] */
+    FLValue values;
+} FLRecord;
+
+FLValue fl_record_make(FLValue schema, FLValue values);
+FLValue record_get(FLValue record, FLValue field);
+FLValue record_set(FLValue record, FLValue field, FLValue value);
+
+FLValue fl_vec_at(const FLVector* vec, uint32_t i);
+FLValue* fl_vec_items(const FLVector* vec);
+const FLMapEntry* fl_map_entry(const FLMap* map, uint32_t i);
+void fl_map_dispose_lookup(void* map);
 
 /* ── 값 생성 ── */
 FLValue fl_int(int64_t v);
@@ -97,6 +120,13 @@ FLValue fl_float(double v);
 FLValue fl_str_val(const char* s);
 FLValue fl_bool(bool v);
 FLValue fl_nil(void);
+const char* fl_type_name(FLValue v);
+/* 공통 표준 라이브러리 인자 오류: catch가 있으면 throw, 없으면 종료 */
+void    fl_arg_error(const char* function, const char* detail);
+FLValue fl_arity_error(const char* function, uint32_t expected, uint32_t actual);
+FLValue fl_expect_arg(const char* function, uint32_t position, char kind, FLValue value);
+FLValue fl_join_strings(const char* function, FLValue vec, FLValue sep);
+FLValue fl_cgc_fail(void);
 
 /* ── 조건 판별 ── */
 bool fl_truthy(FLValue v);
@@ -178,6 +208,8 @@ FLValue fl_html_escape(FLValue s);
 FLValue fl_heap_copy(FLValue v);
 void    fl_heap_retain(FLValue v);
 void    fl_heap_release(FLValue v);
+/* Keep an observed heap value alive until the current arena is reset. */
+void    fl_heap_pin(FLValue v, uint64_t* observed_epoch);
 
 FLValue range2(FLValue start, FLValue end);  /* 직접 C 호출용 */
 
@@ -518,11 +550,21 @@ void    fl_arena_begin(void);
 Arena*  fl_arena_create(void);
 void    fl_arena_destroy(Arena* arena);
 void*   fl_arena_alloc(size_t size);
+/* Zeroed object storage with a callback for owned, non-arena resources.
+ * As with fl_arena_alloc, the fallback without an active arena is process-lived. */
+void*   fl_arena_alloc_managed(size_t size, void (*dispose)(void*));
 void    fl_arena_end(void);
 void    fl_arena_stats(void);
+/* The compiler uses these for loops whose allocations cannot escape except
+ * through their loop variables and result. */
+FLLoopGC* fl_loop_gc_begin(void);
+void    fl_loop_gc_step(FLLoopGC* scope, FLValue* const* roots, size_t count);
+FLValue fl_loop_gc_end(FLLoopGC* scope, FLValue result);
+void    fl_loop_gc_escape(void);
 void*   fl_perm_alloc(size_t size);
 void    fl_perm_cleanup(void);
 FLValue fl_memory_stats(void);
+FLValue memory_stats(void); /* FX alias: (memory-stats) */
 
 /* ── 디버그 레이어 (debug.c) ── */
 int     fl_debug_level(void);

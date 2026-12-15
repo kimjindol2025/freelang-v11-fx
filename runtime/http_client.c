@@ -102,7 +102,7 @@ static struct curl_slist* map_to_slist(FLValue headers) {
     struct curl_slist* list = NULL;
     FLMap* m = (FLMap*)headers.obj;
     for (int i = 0; i < m->len; i++) {
-        FLMapEntry* e = &m->entries[i];
+        const FLMapEntry* e = fl_map_entry(m, i);
         if (e->key.tag != FL_STRING || e->val.tag != FL_STRING) continue;
         const char* k = ((FLString*)e->key.obj)->data;
         const char* v = ((FLString*)e->val.obj)->data;

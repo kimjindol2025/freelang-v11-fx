@@ -1,0 +1,7 @@
+(require "left.fl" :as a)
+(require "./left.fl" :as same)
+(import "right.fx")
+(define $value 100)
+(defn helper [$n] (+ $n $value))
+(println (str (a/result 1) ":" (right/result 2) ":" (helper 3)))
+(println (str $a/value ":" $right/value ":" (deref $same/calls)))

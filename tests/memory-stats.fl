@@ -1,0 +1,1 @@
+(println (get (memory-stats) "rss_kb"))

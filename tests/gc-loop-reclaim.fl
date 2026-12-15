@@ -1,0 +1,60 @@
+;; Build the current self-hosted compiler, then point fx run at that CGC.
+;; Older seed compilers do not emit loop roots or collection calls.
+(defn churn [$count $outside]
+  (loop [$i 0 $carried {"data" [$outside 0]}]
+    (if (= $i $count)
+      {"result" $carried "outer" $outside}
+      (do
+        (str-repeat "t" 4096)
+        (let [$inner (loop [$j 0 $nested []]
+                       (if (= $j 2) $nested
+                         (recur (+ $j 1) (push $nested $i))))]
+          (recur (+ $i 1) {"data" [(get (get $carried "data") 0) $inner]}))))))
+
+(let [$outside (str-repeat "a" 8192)
+      $before (memory-stats)
+      $first (churn 16384 $outside)
+      $middle (memory-stats)
+      $last (churn 16384 $outside)
+      $after (memory-stats)
+      $first-data (get (get $first "result") "data")
+      $last-data (get (get $last "result") "data")]
+  (if (and (= (get $first "outer") $outside)
+           (= (get $last-data 0) $outside)
+           (= (get (get $first-data 1) 0) 16383)
+           (= (get (get $last-data 1) 1) 16383))
+    (println "loop-live-values=PASS")
+    (throw "loop reclamation lost a carried, outer or returned value"))
+  (println (str "arena-kb=" (get $before "arena_kb") ","
+                            (get $middle "arena_kb") "," (get $after "arena_kb")))
+  (println (str "rss-kb=" (get $before "rss_kb") ","
+                          (get $middle "rss_kb") "," (get $after "rss_kb")))
+  (if (and (< (- (get $after "arena_kb") (get $before "arena_kb")) 1024)
+           (< (- (get $after "rss_kb") (get $before "rss_kb")) 8192))
+    (println "loop-reclamation=PASS")
+    (throw "temporary loop allocations accumulated")))
+
+(let [$outside 0
+      $before (get (memory-stats) "arena_kb")
+      $work (loop [$i 0]
+              (if (= $i 8192) $i
+                (do
+                  (set! $outside (+ $outside 1))
+                  (str-repeat "x" 4096)
+                  (recur (+ $i 1)))))
+      $after (get (memory-stats) "arena_kb")]
+  (if (and (= $outside 8192) (= $work 8192) (< (- $after $before) 1024))
+    (println "loop-discard-with-effects=PASS")
+    (throw "loop lost an external assignment or retained discarded temporaries")))
+
+;; An ordinary function may publish a value even when its name sounds like
+;; a built-in collection constructor.
+(define $published nil)
+(defn vector [$value] (set! $published $value))
+(loop [$i 0]
+  (if (= $i 128) $i
+    (let [$ignored [(vector (str-repeat "p" 4096))]]
+      (recur (+ $i 1)))))
+(if (and (= (length $published) 4096) (= (get $published 4095) "p"))
+  (println "loop-external-escape=PASS")
+  (throw "loop reclaimed a value published by a user function"))

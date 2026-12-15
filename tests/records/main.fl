@@ -1,0 +1,11 @@
+(defstruct User [[name string] [age int] note])
+(defstruct Empty [])
+(let [$old (User "Ada" 30 nil)
+      $new (assoc $old :age 31)
+      $a (atom $new)]
+  (println (str (get $old :name) ":" (get $old :age) ":" (record-get (deref $a) "age")))
+  (println (str (get (record-set $new :note "ok") :note) ":" (length (Empty))))
+  (try (get $old :unknown) (catch err (println (get err :type))))
+  (try (assoc $old :age "bad") (catch err (println (get err :type))))
+  (try (User 1 30 nil) (catch err (println (get err :type))))
+  (try (record-get {} :age) (catch err (println (get err :type)))))

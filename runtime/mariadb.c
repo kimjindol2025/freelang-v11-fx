@@ -315,7 +315,7 @@ FLValue mariadb_one(FLValue conn_v, FLValue sql_v) {
     if (rows.tag != FL_VECTOR) return fl_nil();
     FLVector* vec = (FLVector*)rows.obj;
     if (vec->len == 0) return fl_nil();
-    return vec->data[0];
+    return fl_vec_at(vec, 0);
 }
 
 /* (mariadb_close conn_id) → nil */
@@ -360,7 +360,7 @@ static char* build_sql_with_params(MYSQL* conn, const char* sql, FLValue params_
 
     for (size_t i = 0; i < sql_len; i++) {
         if (sql[i] == '?' && pi < nparams) {
-            FLValue v = params->data[pi++];
+            FLValue v = fl_vec_at(params, pi++);
             char tmp[2048];
             size_t tmp_len = 0;
 
@@ -493,5 +493,5 @@ FLValue mariadb_one_p(FLValue conn_v, FLValue sql_v, FLValue params_v) {
     if (rows.tag != FL_VECTOR) return fl_nil();
     FLVector* vec = (FLVector*)rows.obj;
     if (vec->len == 0) return fl_nil();
-    return vec->data[0];
+    return fl_vec_at(vec, 0);
 }

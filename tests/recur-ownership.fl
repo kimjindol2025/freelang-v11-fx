@@ -1,0 +1,28 @@
+(defn countdown [$n $acc]
+  (if (= $n 0)
+    $acc
+    (recur (- $n 1) (+ $acc 1))))
+
+(let [$run (fn [$limit]
+             (loop [$i 0]
+               (if (= $i $limit) $i (recur (+ $i 1)))))
+      $explicit (lambda [$limit]
+                  (loop [$i 0]
+                    (if (= $i $limit) $i (recur (+ $i 1)))))
+      $nested (loop [$i 0 $sum 0]
+                (if (= $i 3) $sum
+                  (let [$n (loop [$j 0]
+                             (if (= $j 2) $j (recur (+ $j 1))))]
+                    (recur (+ $i 1) (+ $sum $n)))))
+      $stop 4
+      $original (for [$x [1 2 3]] (+ $x 10))
+      $each (for [$x [0 2 5]]
+              (cond (< $x $stop) (recur (+ $x 1)) true $x))
+      $inside (for [$x [1 3]]
+                (loop [$i $x $j 0]
+                    (if (= $j 2) $i (when true (recur (+ $i 1) (+ $j 1))))))]
+  (if (and (= ($run 8) 8) (= ($explicit 9) 9) (= (countdown 7 0) 7) (= $nested 6)
+           (= (get $original 1) 12) (= (get $each 0) 4) (= (get $each 1) 4)
+           (= (get $each 2) 5) (= (get $inside 0) 3) (= (get $inside 1) 5))
+    (println "recur-ownership=PASS")
+    (throw "a loop or defn lost its own recur")))

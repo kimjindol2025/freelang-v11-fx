@@ -1,0 +1,34 @@
+(defn fill-vector [$size]
+  (loop [$i 0 $v []]
+    (if (= $i $size) $v
+      (recur (+ $i 1) (push $v $i)))))
+
+(let [$base (fill-vector 256)
+      $left (push $base 10)
+      $right (push $base 20)]
+  (if (and (= (length $base) 256) (= (get $base 15) 15)
+           (= (get $base 16) 16) (= (get $base 255) 255)
+           (= (get $left 256) 10) (= (get $right 256) 20))
+    (println "persistent-boundaries=PASS")
+    (throw "persistent vector branch changed its source")))
+
+(let [$builder (vec-builder)
+      $alias $builder
+      $filled (loop [$i 0]
+                (if (= $i 257) $i
+                  (do (push $builder $i) (recur (+ $i 1)))))
+      $frozen (freeze-builder $builder)]
+  (if (and (= $filled 257) (= (length $frozen) 257)
+           (= (get $frozen 15) 15) (= (get $frozen 16) 16)
+           (= (get $frozen 255) 255) (= (get $frozen 256) 256))
+    (println "builder-freeze=PASS")
+    (throw "freezing changed the builder contents"))
+  (if (= (length $alias) 257)
+    (println "builder-alias=PASS")
+    (throw "freeze invalidated a shared builder alias"))
+  (let [$left (push $alias 10)
+        $right (push (freeze-builder $alias) 20)]
+    (if (and (= (length $alias) 257) (= (length $frozen) 257)
+             (= (get $left 257) 10) (= (get $right 257) 20))
+      (println "frozen-branches=PASS")
+      (throw "push through a frozen alias changed the published value"))))

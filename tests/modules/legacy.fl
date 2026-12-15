@@ -1,0 +1,3 @@
+(load "legacy-lib.fl")
+(load "./legacy-lib.fl")
+(println (legacy-result 5))

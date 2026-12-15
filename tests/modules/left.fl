@@ -1,0 +1,10 @@
+(ns left)
+(export value result calls)
+(define $value 40)
+(define $calls (atom 0))
+(swap! $calls + 1)
+(defn helper [$n] (+ $value $n))
+(defn result [$n]
+  (let [$value 2
+        $local (fn [$value] (+ $value 1))]
+    (+ (helper $n) ($local $value))))

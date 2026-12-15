@@ -1,0 +1,27 @@
+(let [$source {:one 1 :two 2}
+      $uncached (assoc $source :one 10)
+      $read (get $source :two)
+      $branch (assoc $source :three 3)
+      $slot (atom $source)
+      $snapshot (deref $slot)]
+  (reset! $slot nil)
+  (if (and (= (get $source :one) 1) (= $read 2)
+           (= (get $uncached :one) 10) (= (length $uncached) 2)
+           (= (get $branch :three) 3) (= (get (keys $branch) 2) "three")
+           (= (get $snapshot :two) 2) (null? (get $snapshot :missing)))
+    (println "lazy-map-values=PASS")
+    (throw "lazy map changed lookup, branch order or RC snapshot")))
+
+;; Each temporary bulk map gets its own read cache. Neither the cached map
+;; nor its data escapes the iteration, so repeated lookup must stay bounded.
+(let [$before (get (memory-stats) "rss_kb")
+      $sum (loop [$i 0 $sum 0]
+             (if (= $i 65536) $sum
+               (let [$m {:a 1 :b 2 :c 3 :d 4 :e 5 :f 6 :g 7 :h 8
+                         :j 9 :k 10 :l 11 :m 12 :n 13 :o 14 :p 15 :q 16}]
+                 (recur (+ $i 1) (+ $sum (get $m :q))))))
+      $after (get (memory-stats) "rss_kb")]
+  (println (str "lazy-map-rss-kb=" $before "," $after))
+  (if (and (= $sum 1048576) (> $before 0) (< (- $after $before) 8192))
+    (println "lazy-map-cache-lifetime=PASS")
+    (throw "temporary map caches accumulated or lookup changed")))

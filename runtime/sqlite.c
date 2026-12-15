@@ -213,7 +213,7 @@ FLValue fxb_sqlite_one(FLValue conn_v, FLValue sql_v) {
     FLValue rows = fxb_sqlite_query(conn_v, sql_v);
     if (rows.tag != FL_VECTOR) return fl_nil();
     FLVector* vec = (FLVector*)rows.obj;
-    return (vec->len > 0) ? vec->data[0] : fl_nil();
+    return (vec->len > 0) ? fl_vec_at(vec, 0) : fl_nil();
 }
 
 /* ── 파라미터 바인딩 헬퍼 ──────────────────────────────────
@@ -226,7 +226,7 @@ static int sq_bind_params(sqlite3_stmt* stmt, FLValue params) {
     FLVector* vec = (FLVector*)params.obj;
     for (uint32_t i = 0; i < vec->len; i++) {
         int idx = (int)i + 1;   /* SQLite 바인딩은 1-based */
-        FLValue v = vec->data[i];
+        FLValue v = fl_vec_at(vec, i);
         int rc;
         switch (v.tag) {
             case FL_NIL:
@@ -356,7 +356,7 @@ FLValue fxb_sqlite_one_p(FLValue conn_v, FLValue sql_v, FLValue params) {
     FLValue rows = fxb_sqlite_query_p(conn_v, sql_v, params);
     if (rows.tag != FL_VECTOR) return fl_nil();
     FLVector* vec = (FLVector*)rows.obj;
-    return (vec->len > 0) ? vec->data[0] : fl_nil();
+    return (vec->len > 0) ? fl_vec_at(vec, 0) : fl_nil();
 }
 
 /* (fxb_sqlite_close db) → nil */

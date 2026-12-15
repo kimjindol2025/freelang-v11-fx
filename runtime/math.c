@@ -41,7 +41,10 @@ FLValue type_of(FLValue v) {
 
 /* B-3: String ops */
 FLValue str_replace(FLValue s, FLValue from, FLValue to) {
-    if (s.tag!=FL_STRING||from.tag!=FL_STRING||to.tag!=FL_STRING) return s;
+    if (s.tag!=FL_STRING||from.tag!=FL_STRING||to.tag!=FL_STRING) {
+        fl_arg_error("str-replace", "문자열 인자 3개가 필요합니다");
+        return fl_str_val("");
+    }
     const char *src=((FLString*)s.obj)->data;
     const char *f=((FLString*)from.obj)->data;
     const char *t=((FLString*)to.obj)->data;
@@ -64,10 +67,18 @@ FLValue str_replace(FLValue s, FLValue from, FLValue to) {
     FLValue r=fl_str_val(buf); free(buf); return r;
 }
 FLValue split(FLValue s, FLValue sep) {
-    if (s.tag!=FL_STRING||sep.tag!=FL_STRING) return fl_vec_new();
+    if (s.tag!=FL_STRING||sep.tag!=FL_STRING) {
+        fl_arg_error("split", "문자열 2개가 필요합니다");
+        return fl_vec_new();
+    }
     const char *src=((FLString*)s.obj)->data;
     const char *d=((FLString*)sep.obj)->data;
-    size_t dlen=strlen(d); FLValue vec=fl_vec_new();
+    size_t dlen=strlen(d);
+    if (!dlen) {
+        fl_throw(fl_make_error("RangeError", "split requires a nonempty separator"));
+        return fl_nil();
+    }
+    FLValue vec=fl_vec_new();
     const char *p=src, *q;
     while ((q=strstr(p,d))) {
         size_t n=(size_t)(q-p); char *buf=(char*)malloc(n+1);
@@ -77,20 +88,48 @@ FLValue split(FLValue s, FLValue sep) {
     return fl_vec_push(vec,fl_str_val(p));
 }
 FLValue join(FLValue vec, FLValue sep) {
-    if (vec.tag!=FL_VECTOR) return fl_str_val("");
-    FLVector *v=(FLVector*)vec.obj;
-    const char *d=sep.tag==FL_STRING?((FLString*)sep.obj)->data:"";
-    size_t dlen=strlen(d), total=0;
-    for (uint32_t i=0;i<v->len;i++) {
-        if (v->data[i].tag==FL_STRING) total+=strlen(((FLString*)v->data[i].obj)->data);
-        if (i+1<v->len) total+=dlen;
+    fl_expect_arg("join", 1, 'v', vec);
+    fl_expect_arg("join", 2, 's', sep);
+    return fl_join_strings("join", vec, sep);
+}
+
+FLValue fl_join_strings(const char* function, FLValue vec, FLValue sep) {
+    const FLVector* items = (const FLVector*)vec.obj;
+    const FLString* separator = (const FLString*)sep.obj;
+    size_t total = 0;
+    for (uint32_t i = 0; i < items->len; ++i) {
+        FLValue item = fl_vec_at(items, i);
+        if (item.tag != FL_STRING) {
+            char message[128];
+            snprintf(message, sizeof(message), "element %u expects string, got %s",
+                     (unsigned)i, fl_type_name(item));
+            fl_arg_error(function, message);
+            return fl_nil();
+        }
+        size_t bytes = ((const FLString*)item.obj)->len;
+        if ((i && __builtin_add_overflow(bytes, (size_t)separator->len, &bytes)) ||
+            bytes >= SIZE_MAX - total || bytes > UINT32_MAX - total) {
+            fl_throw(fl_make_error("RangeError", "joined string is too long"));
+            return fl_nil();
+        }
+        total += bytes;
     }
-    char *buf=(char*)malloc(total+1); buf[0]='\0';
-    for (uint32_t i=0;i<v->len;i++) {
-        if (v->data[i].tag==FL_STRING) strcat(buf,((FLString*)v->data[i].obj)->data);
-        if (i+1<v->len) strcat(buf,d);
+    char* buf = malloc(total + 1);
+    if (!buf) {
+        fl_throw(fl_make_error("MemoryError", "cannot allocate joined string"));
+        return fl_nil();
     }
-    FLValue r=fl_str_val(buf); free(buf); return r;
+    char* out = buf;
+    for (uint32_t i = 0; i < items->len; ++i) {
+        const FLString* item = (const FLString*)fl_vec_at(items, i).obj;
+        if (i) { memcpy(out, separator->data, separator->len); out += separator->len; }
+        memcpy(out, item->data, item->len);
+        out += item->len;
+    }
+    *out = '\0';
+    FLValue result = fl_str_val(buf);
+    free(buf);
+    return result;
 }
 
 /* B-4: Range / String utilities */
@@ -125,7 +164,7 @@ FLValue substring(FLValue s, FLValue start, FLValue end) {
         if (b>len) b=len;
         if (a>b) a=b;
         FLValue r=fl_vec_new();
-        for (int64_t i=a; i<b; i++) r=fl_vec_push(r, vec->data[i]);
+        for (int64_t i=a; i<b; i++) r=fl_vec_push(r, fl_vec_at(vec, i));
         return r;
     }
     if (s.tag!=FL_STRING) return fl_str_val("");
@@ -158,7 +197,7 @@ FLValue index_of(FLValue vec, FLValue val) {
     if (vec.tag!=FL_VECTOR) return fl_int(-1);
     FLVector *v=(FLVector*)vec.obj;
     for (uint32_t i=0;i<v->len;i++)
-        if (fl_truthy(fl_eq(v->data[i],val))) return fl_int((int64_t)i);
+        if (fl_truthy(fl_eq(fl_vec_at(v, i),val))) return fl_int((int64_t)i);
     return fl_int(-1);
 }
 FLValue str_index_of(FLValue s, FLValue sub) {
@@ -192,14 +231,21 @@ FLValue fl_get_argv(void) {
  * 해결: atom 벡터 + 보유값을 모두 heap_copy로 heap에 올림
  *       swap!할 때 이전 값 heap_release → 메모리 누수 방지
  */
+typedef struct {
+    FLVector vector;
+    uint64_t observed_epoch;
+} FLAtom;
+
 FLValue fl_atom_new(FLValue init) {
     /* atom 벡터를 malloc으로 직접 생성 (arena 우회) */
-    FLVector* av = (FLVector*)malloc(sizeof(FLVector));
-    if (!av) return fl_nil();
+    FLAtom* slot = calloc(1, sizeof(*slot));
+    if (!slot) return fl_nil();
+    FLVector* av = &slot->vector;
     av->base.type = FL_VECTOR;
     av->base.rc   = 0xFF;   /* 고정: atom 컨테이너는 절대 해제 안 함 */
     av->len  = 1;
     av->cap  = 1;
+    av->root = NULL;
     av->data = (FLValue*)malloc(sizeof(FLValue));
     if (!av->data) { free(av); return fl_nil(); }
     av->data[0] = fl_heap_copy(init);  /* 초기값도 heap으로 */
@@ -209,14 +255,21 @@ FLValue fl_atom_new(FLValue init) {
 
 FLValue fl_atom_deref(FLValue atom) {
     if (atom.tag != FL_VECTOR) return fl_nil();
-    return ((FLVector*)atom.obj)->data[0];
+    FLVector* av = (FLVector*)atom.obj;
+    if (!av->len) return fl_nil();
+    FLValue value = fl_vec_at(av, 0);
+    if (av->base.rc == 0xFF)
+        fl_heap_pin(value, &((FLAtom*)av)->observed_epoch);
+    return value;
 }
 
 FLValue fl_atom_reset(FLValue atom, FLValue val) {
     if (atom.tag != FL_VECTOR) return fl_nil();
     FLVector* av = (FLVector*)atom.obj;
+    if (av->base.rc != 0xFF) return fl_nil();
     FLValue old = av->data[0];
     av->data[0] = fl_heap_copy(val);   /* 새 값 heap 복사 */
+    ((FLAtom*)av)->observed_epoch = 0;
     fl_heap_release(old);              /* 이전 값 RC-- */
     return av->data[0];
 }
@@ -225,7 +278,7 @@ FLValue fl_includes_item(FLValue vec, FLValue item) {
     if (vec.tag != FL_VECTOR) return fl_bool(false);
     FLVector* v = (FLVector*)vec.obj;
     for (uint32_t i = 0; i < v->len; i++)
-        if (fl_truthy(fl_eq(v->data[i], item))) return fl_bool(true);
+        if (fl_truthy(fl_eq(fl_vec_at(v, i), item))) return fl_bool(true);
     return fl_bool(false);
 }
 

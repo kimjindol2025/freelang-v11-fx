@@ -99,7 +99,7 @@ function cmdBuild(file) {
   if (!fs.existsSync(src)) { console.error(err(`파일 없음: ${src}`)); process.exit(1); }
 
   const rc  = loadRc();
-  const out = rc ? rc.binary || path.basename(src, '.fl') : path.basename(src, '.fl');
+  const out = rc?.binary || path.basename(src).replace(/\.(?:fl|fx)$/, '');
 
   console.log(`\n${hd('fx build')} ${src} → ${out}`);
   const t0 = Date.now();
@@ -123,17 +123,12 @@ function cmdCheck(file) {
   if (!fs.existsSync(src)) { console.error(err(`파일 없음: ${src}`)); process.exit(1); }
   console.log(`\n${hd('fx check')} ${src}`);
 
-  // cgc-bin으로 C 코드 생성 시도 (문법 오류 검출)
-  const tmp = `/tmp/fx_check_${Date.now()}.c`;
-  const r = spawnSync(CGC_BIN, [src, tmp], { stdio: ['inherit', 'inherit', 'pipe'] });
-  const stderr = r.stderr ? r.stderr.toString() : '';
+  const r = spawnSync('bash', [BUILD_SH, src, '--check'], { stdio: 'inherit' });
 
   if (r.status === 0) {
-    fs.existsSync(tmp) && fs.unlinkSync(tmp);
     console.log(ok('문법 검사 통과'));
   } else {
     console.error(err('문법 오류:'));
-    console.error(stderr);
     process.exit(1);
   }
 }

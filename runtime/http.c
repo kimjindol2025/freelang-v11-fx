@@ -414,8 +414,8 @@ static void send_response(int client_fd, FLValue resp, int keep_alive) {
         if (hv.tag == FL_MAP) {
             FLMap* hm = (FLMap*)hv.obj;
             for (uint32_t i = 0; i < hm->len; i++) {
-                const char* k = strval(hm->entries[i].key);
-                const char* v = strval(hm->entries[i].val);
+                const char* k = strval(fl_map_entry(hm, i)->key);
+                const char* v = strval(fl_map_entry(hm, i)->val);
                 if (strcasecmp(k, "Content-Type") == 0) {
                     ctype = v;
                 } else {

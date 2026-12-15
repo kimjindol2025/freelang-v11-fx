@@ -1,0 +1,13 @@
+(let [$a []
+      $b (push $a 1)
+      $c (push $a 2)]
+  (println (str "a=" $a " b=" $b " c=" $c)))
+(let [$a (push [] 1)
+      $b (push $a 2)
+      $c (push $a 3)]
+  (println (str "a=" $a " b=" $b " c=" $c)))
+(let [$m (assoc {} "k" 1)
+      $m1 (assoc $m "x" 2)
+      $m2 (assoc $m "y" 3)
+      $m3 (assoc $m "k" 4)]
+  (println (str "m=" $m " m1=" $m1 " m2=" $m2 " m3=" $m3)))

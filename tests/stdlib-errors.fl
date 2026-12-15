@@ -1,0 +1,33 @@
+(defn require-error [$kind $thunk]
+  (let [$actual
+        (try
+          ($thunk)
+          (catch err (get err :type)))]
+    (if (= $actual $kind)
+      (println (str $kind "=PASS"))
+      (throw (str "expected " $kind ", got " $actual)))))
+
+(require-error "TypeError" (fn [] (str-join 1 [])))
+(require-error "TypeError" (fn [] (str-join "," ["ok" 42])))
+(require-error "ArityError" (fn [] (str-join ",")))
+(require-error "ArityError" (fn [] (str-join "," [] "extra")))
+(require-error "TypeError" (fn [] (get [1] "0")))
+(require-error "TypeError" (fn [] (get nil :absent)))
+(require-error "TypeError" (fn [] (push 42 1)))
+(require-error "TypeError" (fn [] (str-trim [])))
+(require-error "RangeError" (fn [] (split "abc" "")))
+(require-error "ArityError" (fn [] (memory-stats 1)))
+(require-error "ArityError" (fn [] (keys {} nil)))
+(require-error "ArityError" (fn [] (-> "," str-join)))
+
+(if (and (= (str-join "," ["a" "b"]) "a,b")
+         (= (str-join "," []) "")
+         (= (join ["a" "b"] "/") "a/b")
+         (= (parse-int "42") 42)
+         (null? (get {} :absent))
+         (null? (get [1] 3))
+         (null? (first []))
+         (= (str-index-of "abc" "missing") -1)
+         (number? (get (memory-stats) "rss_kb")))
+  (println "stdlib-results=PASS")
+  (throw "valid standard calls or absent lookups changed"))

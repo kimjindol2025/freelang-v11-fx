@@ -187,7 +187,7 @@ static void dump_val_inner(FLValue v, int depth) {
             fprintf(g_log_file, "[");
             for (uint32_t i = 0; i < vec->len && i < 5; i++) {
                 if (i) fprintf(g_log_file, ", ");
-                dump_val_inner(vec->data[i], depth + 1);
+                dump_val_inner(fl_vec_at(vec, i), depth + 1);
             }
             if (vec->len > 5) fprintf(g_log_file, ", ...(%u)", vec->len);
             fprintf(g_log_file, "]");
@@ -198,9 +198,9 @@ static void dump_val_inner(FLValue v, int depth) {
             fprintf(g_log_file, "{");
             for (uint32_t i = 0; i < map->len && i < 4; i++) {
                 if (i) fprintf(g_log_file, ", ");
-                dump_val_inner(map->entries[i].key, depth + 1);
+                dump_val_inner(fl_map_entry(map, i)->key, depth + 1);
                 fprintf(g_log_file, ": ");
-                dump_val_inner(map->entries[i].val, depth + 1);
+                dump_val_inner(fl_map_entry(map, i)->val, depth + 1);
             }
             if (map->len > 4) fprintf(g_log_file, ", ...(%u)", map->len);
             fprintf(g_log_file, "}");

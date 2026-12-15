@@ -1,6 +1,7 @@
 #!/bin/bash
 # fl-build — FreeLang 네이티브 빌드 스크립트
 # 사용법: fl-build.sh <input.fl> [output-binary]
+#         fl-build.sh clean all  (새 디렉터리에서 셀프호스트 빌드 검증)
 # 결과:   Node.js 없는 단일 ELF 바이너리
 
 set -e
@@ -28,77 +29,66 @@ if [ -z "${CGC_BIN:-}" ] || [ ! -x "$CGC_BIN" ]; then
   exit 1
 fi
 
+if [ "$#" = 2 ] && [ "$1" = clean ] && [ "$2" = all ]; then
+  VERIFY_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fl-verify.XXXXXX")"
+  trap 'rm -f -- "$VERIFY_TMP/cgc-bin"; rmdir -- "$VERIFY_TMP"' EXIT
+  CGC_BIN="$CGC_BIN" bash "$SCRIPT_REAL" "$SCRIPT_DIR/self/cgc-main.fl" "$VERIFY_TMP/cgc-bin"
+  CGC_BIN="$VERIFY_TMP/cgc-bin" bash "$SCRIPT_DIR/verify-fixpoint.sh"
+  exit 0
+fi
+
 # --no-net 플래그: openssl/curl 없이 stub으로 빌드
 NO_NET=0
+CHECK_ONLY=0
 ARGS=()
 for arg in "$@"; do
-  if [ "$arg" = "--no-net" ]; then NO_NET=1; else ARGS+=("$arg"); fi
+  case "$arg" in
+    --no-net) NO_NET=1 ;;
+    --check) CHECK_ONLY=1 ;;
+    *) ARGS+=("$arg") ;;
+  esac
 done
 
 FL_INPUT="${ARGS[0]}"
 if [ -z "$FL_INPUT" ]; then
-  echo "사용법: $0 <input.fl> [output-name] [--no-net]"
+  echo "사용법: $0 <input.fl> [output-name] [--no-net] [--check]"
+  echo "        $0 clean all"
   exit 1
 fi
 
-FL_BASE="$(basename "$FL_INPUT" .fl)"
+FL_BASE="$(basename "$FL_INPUT")"
+case "$FL_BASE" in
+  *.fl|*.fx) FL_BASE="${FL_BASE%.*}" ;;
+esac
 OUTPUT="${ARGS[1]:-$FL_BASE}"
-C_FILE="/tmp/fl_build_$$.c"
+if [ "$CHECK_ONLY" = 0 ] && [ "$FL_INPUT" -ef "$OUTPUT" ]; then
+  echo "❌ 출력 경로가 소스 파일과 같습니다: $OUTPUT" >&2
+  exit 1
+fi
+BUILD_TMP="$(mktemp -d "${TMPDIR:-/tmp}/fl-build.XXXXXX")"
+C_FILE="$BUILD_TMP/generated.c"
+PREPROCESSED="$BUILD_TMP/preprocessed.fl"
+GCC_LOG="$BUILD_TMP/gcc.log"
+trap 'rm -f -- "$C_FILE" "$PREPROCESSED" "$GCC_LOG"; rmdir -- "$BUILD_TMP"' EXIT
 
 echo "🔨 FreeLang 네이티브 빌드"
 echo "   입력: $FL_INPUT"
 echo "   출력: $OUTPUT"
 echo ""
 
-# ─── 1. load 인라인 전처리 ───────────────────────────────────────
-# (load "path.fl") 를 파일 내용으로 인라인 치환
-PREPROCESSED="/tmp/fl_preprocessed_$$.fl"
-
-python3 << PYEOF
-import re, os, sys
-
-def inline_loads(path, visited=None):
-    if visited is None:
-        visited = set()
-    abs_path = os.path.abspath(path)
-    if abs_path in visited:
-        return ""
-    visited.add(abs_path)
-    base_dir = os.path.dirname(abs_path)
-    try:
-        content = open(abs_path).read()
-    except:
-        print(f"; [fl-build] 경고: {path} 읽기 실패", file=sys.stderr)
-        return ""
-    result = []
-    for line in content.splitlines():
-        # (load "...") 또는 (load '...')
-        m = re.match(r'\s*\(load\s+"([^"]+)"\)', line) or \
-            re.match(r"\s*\(load\s+'([^']+)'\)", line)
-        if m:
-            load_path = m.group(1)
-            if not os.path.isabs(load_path):
-                load_path = os.path.join(base_dir, load_path)
-            print(f"; [fl-build] 인라인: {load_path}", file=sys.stderr)
-            result.append(f"; --- inlined: {load_path} ---")
-            result.append(inline_loads(load_path, visited))
-            result.append(f"; --- end inlined: {load_path} ---")
-        else:
-            result.append(line)
-    return "\n".join(result)
-
-output = inline_loads("$FL_INPUT")
-
-# (println "[DEBUG] ...") 제거 (노이즈 줄이기)
-lines = output.splitlines()
-cleaned = [l for l in lines if not re.match(r'\s*\(println\s+"?\[DEBUG\]', l)]
-output = "\n".join(cleaned)
-
-open("$PREPROCESSED", "w").write(output)
-print(f"[fl-build] 전처리 완료", file=sys.stderr)
-PYEOF
+# ─── 1. 모듈 해석 및 load 인라인 ──────────────────────────────────
+if ! python3 "$SCRIPT_DIR/scripts/prepare-fx.py" "$FL_INPUT" "$PREPROCESSED"; then
+  exit 1
+fi
+echo "[fl-build] 전처리 완료"
 
 # ─── 2. 사전 검사 ────────────────────────────────────────────────
+echo "🔍 FX 구문 검사..."
+if ! python3 "$SCRIPT_DIR/scripts/validate-fx.py" "$PREPROCESSED"; then
+  echo "❌ FX 구문 검사 실패 — C/gcc 컴파일을 중단합니다." >&2
+  exit 1
+fi
+
 if [ -z "${CHECK_PARENS:-}" ]; then
   for candidate in \
     "$SCRIPT_DIR/../freelang-v11/scripts/check-parens.py" \
@@ -115,15 +105,27 @@ if [ -n "${CHECK_PARENS:-}" ] && [ -f "$CHECK_PARENS" ]; then
   echo "🔍 괄호/브래킷 검사..."
   if ! python3 "$CHECK_PARENS" "$PREPROCESSED" 2>&1; then
     echo "❌ 사전 검사 실패 — 컴파일 중단"
-    rm -f "$PREPROCESSED"
     exit 1
   fi
 fi
 
 # ─── 3. cgc-bin: FL → C ──────────────────────────────────────────
 echo "⚙️  FL → C 컴파일..."
-COMPILE_OUT=$("$CGC_BIN" "$PREPROCESSED" "$C_FILE" 2>&1)
+if ! COMPILE_OUT=$("$CGC_BIN" "$PREPROCESSED" "$C_FILE" 2>&1); then
+  printf '%s\n' "$COMPILE_OUT" >&2
+  exit 1
+fi
 echo "$COMPILE_OUT" | grep -v "^$" || true
+
+# CGC의 미정의 이름 경고는 gcc까지 넘기지 않고 FX 컴파일 오류로 승격한다.
+if echo "$COMPILE_OUT" | grep -q "\[FL Warn\] 정의되지 않은 이름:"; then
+  echo "❌ FX 심볼 검사 실패 — 정의되지 않은 함수/변수가 있습니다." >&2
+  exit 1
+fi
+if echo "$COMPILE_OUT" | grep -q "\[CGC-ERR\]"; then
+  echo "❌ FX 코드 생성 오류 — C/gcc 컴파일을 중단합니다." >&2
+  exit 1
+fi
 
 # W1/W2/W3 경고 있으면 강조 출력
 WARN_COUNT=$(echo "$COMPILE_OUT" | grep -c "\[W[123]\]" || true)
@@ -135,6 +137,9 @@ if [ "$WARN_COUNT" -gt 0 ]; then
 fi
 
 # ─── 3. gcc: C → ELF ─────────────────────────────────────────────
+if [ "$CHECK_ONLY" = 1 ]; then
+  exit 0
+fi
 echo "⚙️  C → 바이너리 컴파일..."
 if [ "$NO_NET" = "1" ]; then
   echo "   + --no-net: HTTP/WS/crypto stub 사용 (openssl/curl 불필요)"
@@ -165,23 +170,20 @@ if [ -f "$RUNTIME_DIR/user-fns.c" ]; then
   RUNTIME_SRCS="$RUNTIME_SRCS $RUNTIME_DIR/user-fns.c"
 fi
 
-GCC_LOG="/tmp/fl_gcc_$$.log"
-if gcc -O2 -Werror=implicit-function-declaration -o "$OUTPUT" $C_FILE $RUNTIME_SRCS \
+if ! gcc -O2 -Werror=implicit-function-declaration -o "$OUTPUT" "$C_FILE" $RUNTIME_SRCS \
   -I "$RUNTIME_DIR" $EXTRA_CFLAGS \
   -rdynamic -lpthread -lm -ldl -lsqlite3 $NET_LIBS \
   -w 2>"$GCC_LOG"; then
-  rm -f "$GCC_LOG"
-else
   echo "❌ gcc 컴파일 실패:"
   cat "$GCC_LOG"
-  rm -f "$C_FILE" "$PREPROCESSED" "$GCC_LOG"
   exit 1
 fi
 
-# ─── 4. 정리 ─────────────────────────────────────────────────────
-rm -f "$C_FILE" "$PREPROCESSED"
-
+case "$OUTPUT" in
+  /*) RUN_PATH="$OUTPUT" ;;
+  *) RUN_PATH="./$OUTPUT" ;;
+esac
 echo ""
-echo "✅ 빌드 완료: ./$OUTPUT"
+echo "✅ 빌드 완료: $RUN_PATH"
 echo "   크기: $(du -sh "$OUTPUT" | cut -f1)"
-echo "   실행: ./$OUTPUT"
+echo "   실행: $RUN_PATH"

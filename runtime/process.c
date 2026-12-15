@@ -49,7 +49,7 @@ FLValue _fl_process_run_args(FLValue cmd, FLValue args) {
         FLVector* v = (FLVector*)args.obj;
         for (uint32_t i = 0; i < v->len; i++) {
             strncat(full, " ", sizeof(full) - strlen(full) - 1);
-            strncat(full, _strval(v->data[i]), sizeof(full) - strlen(full) - 1);
+            strncat(full, _strval(fl_vec_at(v, i)), sizeof(full) - strlen(full) - 1);
         }
     }
     return _fl_process_run(fl_str_val(full));
@@ -78,7 +78,7 @@ FLValue _fl_process_exec_args(FLValue cmd, FLValue args) {
         FLVector* v = (FLVector*)args.obj;
         for (uint32_t i = 0; i < v->len; i++) {
             strncat(full, " ", sizeof(full)-strlen(full)-1);
-            strncat(full, _strval(v->data[i]), sizeof(full)-strlen(full)-1);
+            strncat(full, _strval(fl_vec_at(v, i)), sizeof(full)-strlen(full)-1);
         }
     }
     return _fl_process_exec(fl_str_val(full));
@@ -91,7 +91,7 @@ FLValue _fl_process_spawn(FLValue cmd, FLValue args) {
         FLVector* v = (FLVector*)args.obj;
         for (uint32_t i = 0; i < v->len; i++) {
             strncat(full, " ", sizeof(full)-strlen(full)-1);
-            strncat(full, _strval(v->data[i]), sizeof(full)-strlen(full)-1);
+            strncat(full, _strval(fl_vec_at(v, i)), sizeof(full)-strlen(full)-1);
         }
     }
     pid_t pid = fork();

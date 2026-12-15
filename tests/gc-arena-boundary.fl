@@ -1,0 +1,26 @@
+;; Only the atom handle is live at the boundary. Its payload must remain
+;; valid after the temporary arena has been reset and filled again.
+(let [$survivor (atom {"payload" [(str-repeat "a" 8192) 42]})]
+  (str-repeat "z" 32768)
+  (fl_arena_end)
+  (let [$reused (str-repeat "b" 16384)
+        $live (get (deref $survivor) "payload")
+        $stats (memory-stats)]
+    (if (and (= (length $reused) 16384)
+             (= (get (get $live 0) 0) "a")
+             (= (length (get $live 0)) 8192)
+             (= (get $live 1) 42)
+             (> (get $stats "arena_kb") 0)
+             (< (get $stats "arena_kb") 24))
+      (println (str "arena-boundary=PASS arena-kb=" (get $stats "arena_kb")))
+      (throw "arena reset did not reclaim temporary bytes or preserve the atom"))))
+
+;; Seed the reusable list with undersized chunks, then request a larger one.
+(fl_arena_end)
+(str-repeat "s" 65536)
+(str-repeat "t" 65536)
+(fl_arena_end)
+(let [$large (str-repeat "x" 131072)]
+  (if (and (= (length $large) 131072) (= (get $large 131071) "x"))
+    (println "arena-chunk-capacity=PASS")
+    (throw "large allocation reused a smaller arena chunk")))

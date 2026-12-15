@@ -219,7 +219,7 @@ static void json_stringify_buf(FLValue v, JBuf* b) {
         JCAT("[");
         for (uint32_t i = 0; i < vec->len; i++) {
             if (i) JCAT(",");
-            json_stringify_buf(vec->data[i], b);
+            json_stringify_buf(fl_vec_at(vec, i), b);
         }
         JCAT("]"); return;
     }
@@ -228,9 +228,9 @@ static void json_stringify_buf(FLValue v, JBuf* b) {
         JCAT("{");
         for (uint32_t i = 0; i < m->len; i++) {
             if (i) JCAT(",");
-            json_stringify_buf(m->entries[i].key, b);
+            json_stringify_buf(fl_map_entry(m, i)->key, b);
             JCAT(":");
-            json_stringify_buf(m->entries[i].val, b);
+            json_stringify_buf(fl_map_entry(m, i)->val, b);
         }
         JCAT("}"); return;
     }

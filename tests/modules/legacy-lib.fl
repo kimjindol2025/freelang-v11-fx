@@ -1,0 +1,2 @@
+(define $legacy-value 7)
+(defn legacy-result [$n] (+ $n $legacy-value))

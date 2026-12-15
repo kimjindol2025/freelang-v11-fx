@@ -9,6 +9,8 @@
 #define CHECK(cond, name) do { if (!(cond)) FAIL(name); else PASS(name); } while(0)
 
 int main(void) {
+    Arena* arena = fl_arena_create();
+    CHECK(arena != NULL, "arena created");
     /* ── 값 생성 ── */
     FLValue ni = fl_nil();
     CHECK(ni.tag == FL_NIL, "fl_nil tag");
@@ -110,10 +112,27 @@ int main(void) {
 
     FLValue kv[4] = { fl_str_val("a"), fl_int(1), fl_str_val("b"), fl_int(2) };
     FLValue mf = fl_map_from_pairs(kv, 2);
+    FLMap* bulk = (FLMap*)mf.obj;
+    CHECK(!bulk->index && !bulk->lookup, "bulk map starts without an index");
     CHECK(fl_map_len(mf).i == 2, "fl_map_from_pairs len");
+    CHECK(fl_map_keys(mf).tag == FL_VECTOR && !bulk->lookup, "key iteration does not index");
+
+    FLValue heap = fl_heap_copy(mf);
+    FLMap* heap_map = (FLMap*)heap.obj;
+    CHECK(!heap_map->lookup, "heap map copy starts without an index");
+    FLValue unindexed_assoc = fl_map_set(heap, kv[0], fl_int(7));
+    CHECK(!heap_map->lookup && fl_map_get(unindexed_assoc, kv[0]).i == 7,
+          "heap assoc builds only the result's update trie");
+
+    FLLoopGC* lookup_scope = fl_loop_gc_begin();
+    CHECK(lookup_scope != NULL, "lookup runs in a temporary loop scope");
     CHECK(fl_map_get(mf, fl_str_val("a")).i == 1, "fl_map_get a");
+    fl_loop_gc_end(lookup_scope, fl_nil());
+    CHECK(bulk->lookup && !bulk->index, "lazy lookup survives temporary scope");
+    FLMapLookup* bulk_cache = bulk->lookup;
     CHECK(fl_map_get(mf, fl_str_val("b")).i == 2, "fl_map_get b");
     CHECK(fl_map_get(mf, fl_str_val("z")).tag == FL_NIL, "fl_map_get missing");
+    CHECK(bulk->lookup == bulk_cache, "subsequent reads reuse cache");
 
     FLValue ms = fl_map_set(mf, fl_str_val("c"), fl_int(3));
     CHECK(fl_map_len(mf).i == 2, "fl_map_set original unchanged");
@@ -123,6 +142,29 @@ int main(void) {
     FLValue mu = fl_map_set(mf, fl_str_val("a"), fl_int(99));
     CHECK(fl_map_len(mu).i == 2, "fl_map_set upsert len unchanged");
     CHECK(fl_map_get(mu, fl_str_val("a")).i == 99, "fl_map_set upsert val");
+    CHECK(fl_map_get(mf, kv[0]).i == 1 && fl_map_entry((const FLMap*)ms.obj, 2)->val.i == 3,
+          "indexed source and insertion order preserved");
+
+    FLValue numbers[] = {fl_float(-0.0), fl_int(1), fl_int(0), fl_int(2),
+                         fl_int(INT64_C(9007199254740992)), fl_int(3),
+                         fl_int(INT64_C(9007199254740993)), fl_int(4)};
+    FLValue numeric = fl_map_from_pairs(numbers, 4);
+    CHECK(fl_map_get(numeric, fl_float(0.0)).i == 1, "duplicate equal keys use earliest insertion");
+    CHECK(fl_map_get(numeric, numbers[6]).i == 4, "distinct integers with the same hash");
+    FLValue updated = fl_map_set(numeric, fl_int(0), fl_int(5));
+    const FLMap* ordered = (const FLMap*)updated.obj;
+    CHECK(fl_map_len(updated).i == 4 && fl_map_get(updated, numbers[0]).i == 5 &&
+          fl_map_entry(ordered, 0)->key.tag == FL_FLOAT && fl_map_entry(ordered, 1)->val.i == 2,
+          "upsert of equivalent key preserves key and position");
+
+    fl_arena_end();
+    CHECK(fl_map_get(heap, fl_str_val("a")).i == 1 && heap_map->lookup,
+          "heap map builds a cache after source arena reset");
+    FLMapLookup* heap_cache = heap_map->lookup;
+    fl_arena_end();
+    CHECK(fl_map_get(heap, fl_str_val("b")).i == 2 && heap_map->lookup == heap_cache,
+          "heap lookup cache survives another arena reset");
+    fl_heap_release(heap);
 
     /* ── 수치 출력 ── */
     printf("fl_println: ");
@@ -130,5 +172,6 @@ int main(void) {
     printf("(above should be 42)\n");
 
     printf("\nAll tests PASS\n");
+    fl_arena_destroy(arena);
     return 0;
 }

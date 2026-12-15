@@ -16,6 +16,9 @@
 #include <math.h>
 #include <errno.h>
 
+/* Keep the public FX spelling available to older cgc binaries as well. */
+FLValue memory_stats(void) { return fl_memory_stats(); }
+
 /* ── 내부 헬퍼: fn에 인자 1개 전달 ── */
 static FLValue fl_apply_fn(FLValue fn, FLValue arg) {
     return fl_fn_call(fn, 1, &arg);
@@ -60,14 +63,17 @@ FLValue math_random(void) {
 /* ── 문자열 ── */
 
 /* 공통: FL_STRING인지 확인 */
-static inline const char* fl_cstr(FLValue v) {
-    if (v.tag != FL_STRING) return "";
+static inline const char* fl_cstr(FLValue v, const char* fn) {
+    if (v.tag != FL_STRING) {
+        char detail[160];
+        snprintf(detail, sizeof(detail), "문자열 인자가 필요합니다 (got %s)", fl_type_name(v));
+        fl_arg_error(fn, detail);
+    }
     return ((FLString*)v.obj)->data;
 }
 
 FLValue str_trim(FLValue s) {
-    if (s.tag != FL_STRING) return s;
-    const char* p = fl_cstr(s);
+    const char* p = fl_cstr(s, "str-trim");
     while (*p && isspace((unsigned char)*p)) p++;
     size_t len = strlen(p);
     while (len > 0 && isspace((unsigned char)p[len-1])) len--;
@@ -78,8 +84,7 @@ FLValue str_trim(FLValue s) {
 }
 
 FLValue str_upper(FLValue s) {
-    if (s.tag != FL_STRING) return s;
-    const char* p = fl_cstr(s);
+    const char* p = fl_cstr(s, "str-upper");
     size_t len = strlen(p);
     char* buf = (char*)malloc(len + 1);
     for (size_t i = 0; i < len; i++) buf[i] = (char)toupper((unsigned char)p[i]);
@@ -89,8 +94,7 @@ FLValue str_upper(FLValue s) {
 }
 
 FLValue str_lower(FLValue s) {
-    if (s.tag != FL_STRING) return s;
-    const char* p = fl_cstr(s);
+    const char* p = fl_cstr(s, "str-lower");
     size_t len = strlen(p);
     char* buf = (char*)malloc(len + 1);
     for (size_t i = 0; i < len; i++) buf[i] = (char)tolower((unsigned char)p[i]);
@@ -100,14 +104,14 @@ FLValue str_lower(FLValue s) {
 }
 
 FLValue str_starts_with(FLValue s, FLValue prefix) {
-    const char* sp = fl_cstr(s);
-    const char* pp = fl_cstr(prefix);
+    const char* sp = fl_cstr(s, "str-starts-with");
+    const char* pp = fl_cstr(prefix, "str-starts-with");
     return fl_bool(strncmp(sp, pp, strlen(pp)) == 0);
 }
 
 FLValue str_ends_with(FLValue s, FLValue suffix) {
-    const char* sp = fl_cstr(s);
-    const char* su = fl_cstr(suffix);
+    const char* sp = fl_cstr(s, "str-ends-with");
+    const char* su = fl_cstr(suffix, "str-ends-with");
     size_t slen = strlen(sp), sulen = strlen(su);
     if (sulen > slen) return fl_bool(false);
     return fl_bool(strcmp(sp + slen - sulen, su) == 0);
@@ -119,9 +123,10 @@ FLValue str_split(FLValue s, FLValue sep) {
 }
 
 FLValue str_pad_left(FLValue s, FLValue width_v, FLValue ch_v) {
-    const char* sp  = fl_cstr(s);
-    int width = (width_v.tag == FL_INT) ? (int)width_v.i : 0;
-    const char* ch  = fl_cstr(ch_v);
+    const char* sp  = fl_cstr(s, "str-pad-left");
+    if (width_v.tag != FL_INT) { fl_arg_error("str-pad-left", "폭은 정수여야 합니다"); return fl_str_val(""); }
+    const char* ch  = fl_cstr(ch_v, "str-pad-left");
+    int width = (int)width_v.i;
     char pad = (ch && ch[0]) ? ch[0] : ' ';
     int slen = (int)strlen(sp);
     if (slen >= width) return s;
@@ -134,9 +139,10 @@ FLValue str_pad_left(FLValue s, FLValue width_v, FLValue ch_v) {
 }
 
 FLValue str_pad_right(FLValue s, FLValue width_v, FLValue ch_v) {
-    const char* sp  = fl_cstr(s);
-    int width = (width_v.tag == FL_INT) ? (int)width_v.i : 0;
-    const char* ch  = fl_cstr(ch_v);
+    const char* sp  = fl_cstr(s, "str-pad-right");
+    if (width_v.tag != FL_INT) { fl_arg_error("str-pad-right", "폭은 정수여야 합니다"); return fl_str_val(""); }
+    const char* ch  = fl_cstr(ch_v, "str-pad-right");
+    int width = (int)width_v.i;
     char pad = (ch && ch[0]) ? ch[0] : ' ';
     int slen = (int)strlen(sp);
     if (slen >= width) return s;
@@ -150,8 +156,9 @@ FLValue str_pad_right(FLValue s, FLValue width_v, FLValue ch_v) {
 }
 
 FLValue str_repeat(FLValue s, FLValue n_v) {
-    const char* sp = fl_cstr(s);
-    int n = (n_v.tag == FL_INT) ? (int)n_v.i : 0;
+    const char* sp = fl_cstr(s, "str-repeat");
+    if (n_v.tag != FL_INT) { fl_arg_error("str-repeat", "반복 횟수는 정수여야 합니다"); return fl_str_val(""); }
+    int n = (int)n_v.i;
     size_t slen = strlen(sp);
     if (n <= 0 || slen == 0) return fl_str_val("");
     size_t total = slen * (size_t)n;
@@ -167,11 +174,11 @@ FLValue str_includes(FLValue s, FLValue sub) { return fl_str_includes(s, sub); }
 
 /* parse number */
 FLValue parse_int(FLValue s) {
-    const char* p = fl_cstr(s);
+    const char* p = fl_cstr(s, "parse-int");
     return fl_int((int64_t)strtoll(p, NULL, 10));
 }
 FLValue parse_float(FLValue s) {
-    const char* p = fl_cstr(s);
+    const char* p = fl_cstr(s, "parse-float");
     return fl_float(strtod(p, NULL));
 }
 FLValue to_string(FLValue v) {
@@ -205,13 +212,13 @@ FLValue first(FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* v = (FLVector*)vec.obj;
     if (v->len == 0) return fl_nil();
-    return v->data[0];
+    return fl_vec_at(v, 0);
 }
 FLValue last(FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* v = (FLVector*)vec.obj;
     if (v->len == 0) return fl_nil();
-    return v->data[v->len - 1];
+    return fl_vec_at(v, v->len - 1);
 }
 FLValue rest(FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_vec_new();
@@ -246,11 +253,11 @@ FLValue flatten(FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue item = vp->data[i];
+        FLValue item = fl_vec_at(vp, i);
         if (item.tag == FL_VECTOR) {
             FLVector* inner = (FLVector*)item.obj;
             for (uint32_t j = 0; j < inner->len; j++)
-                result = fl_vec_push(result, inner->data[j]);
+                result = fl_vec_push(result, fl_vec_at(inner, j));
         } else {
             result = fl_vec_push(result, item);
         }
@@ -278,7 +285,7 @@ FLValue sort(FLValue vec) {
     if (vec.tag != FL_VECTOR) return vec;
     FLVector* vp = (FLVector*)vec.obj;
     FLValue* copy = (FLValue*)malloc(vp->len * sizeof(FLValue));
-    memcpy(copy, vp->data, vp->len * sizeof(FLValue));
+    for (uint32_t i = 0; i < vp->len; ++i) copy[i] = fl_vec_at(vp, i);
     qsort(copy, vp->len, sizeof(FLValue), fl_compare);
     FLValue r = fl_vec_from(copy, vp->len);
     free(copy);
@@ -291,7 +298,7 @@ FLValue reverse(FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue* copy = (FLValue*)malloc(vp->len * sizeof(FLValue));
     for (uint32_t i = 0; i < vp->len; i++)
-        copy[i] = vp->data[vp->len - 1 - i];
+        copy[i] = fl_vec_at(vp, vp->len - 1 - i);
     FLValue r = fl_vec_from(copy, vp->len);
     free(copy);
     return r;
@@ -306,8 +313,8 @@ FLValue zip(FLValue a, FLValue b) {
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < n; i++) {
         FLValue pair = fl_vec_new();
-        pair = fl_vec_push(pair, va->data[i]);
-        pair = fl_vec_push(pair, vb->data[i]);
+        pair = fl_vec_push(pair, fl_vec_at(va, i));
+        pair = fl_vec_push(pair, fl_vec_at(vb, i));
         result = fl_vec_push(result, pair);
     }
     return result;
@@ -327,7 +334,7 @@ FLValue some(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_bool(false);
     FLVector* vp = (FLVector*)vec.obj;
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue r = fl_fn_call(fn, 1, &vp->data[i]);
+        FLValue r = fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)});
         if (fl_truthy(r)) return fl_bool(true);
     }
     return fl_bool(false);
@@ -336,7 +343,7 @@ FLValue every(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_bool(true);
     FLVector* vp = (FLVector*)vec.obj;
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue r = fl_fn_call(fn, 1, &vp->data[i]);
+        FLValue r = fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)});
         if (!fl_truthy(r)) return fl_bool(false);
     }
     return fl_bool(true);
@@ -347,9 +354,9 @@ FLValue vec_max(FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* vp = (FLVector*)vec.obj;
     if (vp->len == 0) return fl_nil();
-    FLValue m = vp->data[0];
+    FLValue m = fl_vec_at(vp, 0);
     for (uint32_t i = 1; i < vp->len; i++) {
-        if (fl_truthy(fl_gt(vp->data[i], m))) m = vp->data[i];
+        if (fl_truthy(fl_gt(fl_vec_at(vp, i), m))) m = fl_vec_at(vp, i);
     }
     return m;
 }
@@ -357,9 +364,9 @@ FLValue vec_min(FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* vp = (FLVector*)vec.obj;
     if (vp->len == 0) return fl_nil();
-    FLValue m = vp->data[0];
+    FLValue m = fl_vec_at(vp, 0);
     for (uint32_t i = 1; i < vp->len; i++) {
-        if (fl_truthy(fl_lt(vp->data[i], m))) m = vp->data[i];
+        if (fl_truthy(fl_lt(fl_vec_at(vp, i), m))) m = fl_vec_at(vp, i);
     }
     return m;
 }
@@ -412,14 +419,14 @@ FLValue fl_concat(FLValue a, FLValue b) {
         FLVector* va = (FLVector*)a.obj;
         FLVector* vb = (FLVector*)b.obj;
         FLValue result = fl_vec_new();
-        for (uint32_t i = 0; i < va->len; i++) result = fl_vec_push(result, va->data[i]);
-        for (uint32_t i = 0; i < vb->len; i++) result = fl_vec_push(result, vb->data[i]);
+        for (uint32_t i = 0; i < va->len; i++) result = fl_vec_push(result, fl_vec_at(va, i));
+        for (uint32_t i = 0; i < vb->len; i++) result = fl_vec_push(result, fl_vec_at(vb, i));
         return result;
     }
     /* 문자열 연결 */
     if (a.tag == FL_STRING && b.tag == FL_STRING) {
-        const char* sa = fl_cstr(a);
-        const char* sb = fl_cstr(b);
+        const char* sa = fl_cstr(a, "concat");
+        const char* sb = fl_cstr(b, "concat");
         size_t la = strlen(sa), lb = strlen(sb);
         char* buf = (char*)malloc(la + lb + 1);
         memcpy(buf, sa, la); memcpy(buf + la, sb, lb); buf[la + lb] = '\0';
@@ -554,7 +561,7 @@ FLValue fl_contains_p(FLValue coll, FLValue key) {
     if (coll.tag == FL_VECTOR) {
         FLVector* vp = (FLVector*)coll.obj;
         for (size_t i = 0; i < vp->len; i++) {
-            if (fl_truthy(fl_eq(vp->data[i], key))) return fl_bool(true);
+            if (fl_truthy(fl_eq(fl_vec_at(vp, i), key))) return fl_bool(true);
         }
         return fl_bool(false);
     }
@@ -568,7 +575,7 @@ FLValue fl_apply(FLValue fn, FLValue args) {
         return fl_fn_call(fn, 1, &args);
     }
     FLVector* vp = (FLVector*)args.obj;
-    return fl_fn_call(fn, (int)vp->len, vp->data);
+    return fl_fn_call(fn, (int)vp->len, fl_vec_items(vp));
 }
 
 /* ── P0: 미구현 기본 함수 ── */
@@ -597,7 +604,7 @@ FLValue fl_count_if(FLValue fn, FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     int64_t cnt = 0;
     for (uint32_t i = 0; i < vp->len; i++) {
-        if (fl_truthy(fl_fn_call(fn, 1, &vp->data[i]))) cnt++;
+        if (fl_truthy(fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)}))) cnt++;
     }
     return fl_int(cnt);
 }
@@ -607,7 +614,7 @@ FLValue fl_find_first(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* vp = (FLVector*)vec.obj;
     for (uint32_t i = 0; i < vp->len; i++) {
-        if (fl_truthy(fl_fn_call(fn, 1, &vp->data[i]))) return vp->data[i];
+        if (fl_truthy(fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)}))) return fl_vec_at(vp, i);
     }
     return fl_nil();
 }
@@ -621,7 +628,7 @@ FLValue entries(FLValue m) {
     FLVector* kv = (FLVector*)ks.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < kv->len; i++) {
-        FLValue k = kv->data[i];
+        FLValue k = fl_vec_at(kv, i);
         FLValue v = fl_map_get(m, k);
         FLValue pair = fl_vec_new();
         pair = fl_vec_push(pair, k);
@@ -637,8 +644,8 @@ FLValue select_keys(FLValue m, FLValue ks) {
     FLVector* kv = (FLVector*)ks.obj;
     FLValue result = fl_map_new();
     for (uint32_t i = 0; i < kv->len; i++) {
-        FLValue v = fl_map_get(m, kv->data[i]);
-        if (v.tag != FL_NIL) result = fl_map_set(result, kv->data[i], v);
+        FLValue v = fl_map_get(m, fl_vec_at(kv, i));
+        if (v.tag != FL_NIL) result = fl_map_set(result, fl_vec_at(kv, i), v);
     }
     return result;
 }
@@ -650,7 +657,7 @@ FLValue fl_get_in(FLValue m, FLValue path) {
     FLValue cur = m;
     for (uint32_t i = 0; i < pv->len; i++) {
         if (cur.tag != FL_MAP) return fl_nil();
-        cur = fl_map_get(cur, pv->data[i]);
+        cur = fl_map_get(cur, fl_vec_at(pv, i));
     }
     return cur;
 }
@@ -662,7 +669,7 @@ FLValue fl_obj_omit(FLValue m, FLValue ks) {
     FLVector* kv = (FLVector*)ks.obj;
     FLValue result = m;
     for (uint32_t i = 0; i < kv->len; i++)
-        result = fl_map_del(result, kv->data[i]);
+        result = fl_map_del(result, fl_vec_at(kv, i));
     return result;
 }
 
@@ -690,7 +697,7 @@ FLValue fl_sort_by(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return vec;
     FLVector* vp = (FLVector*)vec.obj;
     FLValue* copy = (FLValue*)malloc(vp->len * sizeof(FLValue));
-    memcpy(copy, vp->data, vp->len * sizeof(FLValue));
+    for (uint32_t i = 0; i < vp->len; ++i) copy[i] = fl_vec_at(vp, i);
     _sort_by_fn = fn;
     qsort(copy, vp->len, sizeof(FLValue), _sort_by_cmp);
     FLValue r = fl_vec_from(copy, vp->len);
@@ -704,7 +711,7 @@ FLValue fl_keep(FLValue fn, FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue r = fl_fn_call(fn, 1, &vp->data[i]);
+        FLValue r = fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)});
         if (r.tag != FL_NIL) result = fl_vec_push(result, r);
     }
     return result;
@@ -716,7 +723,7 @@ FLValue fl_map_indexed(FLValue fn, FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue args[2] = { fl_int((int64_t)i), vp->data[i] };
+        FLValue args[2] = { fl_int((int64_t)i), fl_vec_at(vp, i) };
         result = fl_vec_push(result, fl_fn_call(fn, 2, args));
     }
     return result;
@@ -733,7 +740,7 @@ FLValue fl_into(FLValue target, FLValue src) {
     FLVector* sv = (FLVector*)src.obj;
     FLValue result = target;
     if (result.tag != FL_VECTOR) result = fl_vec_new();
-    for (uint32_t i = 0; i < sv->len; i++) result = fl_vec_push(result, sv->data[i]);
+    for (uint32_t i = 0; i < sv->len; i++) result = fl_vec_push(result, fl_vec_at(sv, i));
     return result;
 }
 
@@ -760,7 +767,7 @@ FLValue fl_map_vals_fn(FLValue fn, FLValue m) {
     FLVector* kv = (FLVector*)ks.obj;
     FLValue result = fl_map_new();
     for (uint32_t i = 0; i < kv->len; i++) {
-        FLValue k = kv->data[i];
+        FLValue k = fl_vec_at(kv, i);
         FLValue v = fl_map_get(m, k);
         FLValue nv = fl_fn_call(fn, 1, &v);
         result = fl_map_set(result, k, nv);
@@ -774,7 +781,7 @@ FLValue frequencies(FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue m = fl_map_new();
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue k = vp->data[i];
+        FLValue k = fl_vec_at(vp, i);
         FLValue cur = fl_map_get(m, k);
         int64_t cnt = (cur.tag == FL_INT) ? cur.i : 0;
         m = fl_map_set(m, k, fl_int(cnt + 1));
@@ -788,10 +795,10 @@ FLValue group_by(FLValue fn, FLValue vec) {
     FLVector* vp = (FLVector*)vec.obj;
     FLValue m = fl_map_new();
     for (uint32_t i = 0; i < vp->len; i++) {
-        FLValue k = fl_fn_call(fn, 1, &vp->data[i]);
+        FLValue k = fl_fn_call(fn, 1, (FLValue[]){fl_vec_at(vp, i)});
         FLValue cur = fl_map_get(m, k);
         if (cur.tag != FL_VECTOR) cur = fl_vec_new();
-        cur = fl_vec_push(cur, vp->data[i]);
+        cur = fl_vec_push(cur, fl_vec_at(vp, i));
         m = fl_map_set(m, k, cur);
     }
     return m;
@@ -1197,7 +1204,7 @@ FLValue fl_run_parallel(FLValue fn_list, FLValue _unused) {
     if (!futures) return fl_nil();
 
     for (int i = 0; i < n; i++) {
-        futures[i] = fl_future(vec->data[i]);
+        futures[i] = fl_future(fl_vec_at(vec, i));
     }
 
     /* 결과 벡터 생성 및 deref로 완료 대기 */
@@ -1302,7 +1309,7 @@ FLValue fl_sum(FLValue vec) {
     double total = 0;
     int has_float = 0;
     for (uint32_t i = 0; i < v->len; i++) {
-        FLValue x = v->data[i];
+        FLValue x = fl_vec_at(v, i);
         if      (x.tag == FL_INT)   total += (double)x.i;
         else if (x.tag == FL_FLOAT) { total += x.f; has_float = 1; }
     }
@@ -1325,11 +1332,11 @@ FLValue fl_distinct(FLValue vec) {
     FLVector* v = (FLVector*)vec.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < v->len; i++) {
-        FLValue item = v->data[i];
+        FLValue item = fl_vec_at(v, i);
         int found = 0;
         FLVector* r = (FLVector*)result.obj;
         for (uint32_t j = 0; j < r->len; j++) {
-            if (fl_truthy(fl_eq(r->data[j], item))) { found = 1; break; }
+            if (fl_truthy(fl_eq(fl_vec_at(r, j), item))) { found = 1; break; }
         }
         if (!found) result = fl_vec_push(result, item);
     }
@@ -1341,12 +1348,12 @@ FLValue fl_max_by(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* v = (FLVector*)vec.obj;
     if (v->len == 0) return fl_nil();
-    FLValue best = v->data[0];
+    FLValue best = fl_vec_at(v, 0);
     FLValue best_score = fl_apply_fn(fn,best);
     for (uint32_t i = 1; i < v->len; i++) {
-        FLValue score = fl_apply_fn(fn,v->data[i]);
+        FLValue score = fl_apply_fn(fn,fl_vec_at(v, i));
         if (fl_truthy(fl_gt(score, best_score))) {
-            best = v->data[i]; best_score = score;
+            best = fl_vec_at(v, i); best_score = score;
         }
     }
     return best;
@@ -1357,12 +1364,12 @@ FLValue fl_min_by(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_nil();
     FLVector* v = (FLVector*)vec.obj;
     if (v->len == 0) return fl_nil();
-    FLValue best = v->data[0];
+    FLValue best = fl_vec_at(v, 0);
     FLValue best_score = fl_apply_fn(fn,best);
     for (uint32_t i = 1; i < v->len; i++) {
-        FLValue score = fl_apply_fn(fn,v->data[i]);
+        FLValue score = fl_apply_fn(fn,fl_vec_at(v, i));
         if (fl_truthy(fl_lt(score, best_score))) {
-            best = v->data[i]; best_score = score;
+            best = fl_vec_at(v, i); best_score = score;
         }
     }
     return best;
@@ -1377,7 +1384,7 @@ FLValue fl_partition(FLValue n_v, FLValue vec) {
     FLValue result = fl_vec_new();
     FLValue chunk = fl_vec_new();
     for (uint32_t i = 0; i < v->len; i++) {
-        chunk = fl_vec_push(chunk, v->data[i]);
+        chunk = fl_vec_push(chunk, fl_vec_at(v, i));
         if ((int)((FLVector*)chunk.obj)->len == n) {
             result = fl_vec_push(result, chunk);
             chunk  = fl_vec_new();
@@ -1393,7 +1400,7 @@ FLValue fl_index_where(FLValue fn, FLValue vec) {
     if (vec.tag != FL_VECTOR) return fl_int(-1);
     FLVector* v = (FLVector*)vec.obj;
     for (uint32_t i = 0; i < v->len; i++) {
-        if (fl_truthy(fl_apply_fn(fn,v->data[i]))) return fl_int((int64_t)i);
+        if (fl_truthy(fl_apply_fn(fn,fl_vec_at(v, i)))) return fl_int((int64_t)i);
     }
     return fl_int(-1);
 }
@@ -1406,7 +1413,7 @@ FLValue fl_zip_map(FLValue keys, FLValue vals) {
     uint32_t len = ks->len < vs->len ? ks->len : vs->len;
     FLValue m = fl_map_new();
     for (uint32_t i = 0; i < len; i++)
-        m = fl_map_set(m, ks->data[i], vs->data[i]);
+        m = fl_map_set(m, fl_vec_at(ks, i), fl_vec_at(vs, i));
     return m;
 }
 
@@ -1644,7 +1651,7 @@ FLValue fl_assoc_in(FLValue m, FLValue keys, FLValue val) {
     if (keys.tag != FL_VECTOR) return fl_map_set(m, keys, val);
     FLVector* kv = (FLVector*)keys.obj;
     if (kv->len == 0) return val;
-    return fl_assoc_in_impl(m, kv->data, (int)kv->len, 0, val);
+    return fl_assoc_in_impl(m, fl_vec_items(kv), (int)kv->len, 0, val);
 }
 
 FLValue fl_update_in(FLValue m, FLValue keys, FLValue fn) {
@@ -1659,10 +1666,10 @@ FLValue fl_update_in(FLValue m, FLValue keys, FLValue fn) {
     FLValue cur = m;
     for (uint32_t i = 0; i < kv->len; i++) {
         if (cur.tag != FL_MAP) { cur = fl_nil(); break; }
-        cur = fl_map_get(cur, kv->data[i]);
+        cur = fl_map_get(cur, fl_vec_at(kv, i));
     }
     FLValue nv = fl_fn_call(fn, 1, &cur);
-    return fl_assoc_in_impl(m, kv->data, (int)kv->len, 0, nv);
+    return fl_assoc_in_impl(m, fl_vec_items(kv), (int)kv->len, 0, nv);
 }
 
 /* ── fl_inspect / pp ── */
@@ -1682,7 +1689,7 @@ static int fl_inspect_write(FLValue v, char* buf, int pos, int sz, int depth) {
             buf[pos++] = '[';
             for (uint32_t i = 0; i < vec->len && pos < sz - 4; i++) {
                 if (i) { buf[pos++] = ' '; }
-                pos = fl_inspect_write(vec->data[i], buf, pos, sz, depth + 1);
+                pos = fl_inspect_write(fl_vec_at(vec, i), buf, pos, sz, depth + 1);
             }
             if (pos < sz - 1) buf[pos++] = ']';
             buf[pos] = '\0';
@@ -1693,9 +1700,9 @@ static int fl_inspect_write(FLValue v, char* buf, int pos, int sz, int depth) {
             buf[pos++] = '{';
             for (uint32_t i = 0; i < mp->len && pos < sz - 4; i++) {
                 if (i) { buf[pos++] = ' '; }
-                pos = fl_inspect_write(mp->entries[i].key, buf, pos, sz, depth + 1);
+                pos = fl_inspect_write(fl_map_entry(mp, i)->key, buf, pos, sz, depth + 1);
                 buf[pos++] = ' ';
-                pos = fl_inspect_write(mp->entries[i].val, buf, pos, sz, depth + 1);
+                pos = fl_inspect_write(fl_map_entry(mp, i)->val, buf, pos, sz, depth + 1);
             }
             if (pos < sz - 1) buf[pos++] = '}';
             buf[pos] = '\0';
@@ -1726,7 +1733,7 @@ FLValue fl_format(FLValue fmt_v, FLValue args) {
     FLValue argv[64]; int argc = 0;
     if (args.tag == FL_VECTOR) {
         FLVector* vp = (FLVector*)args.obj;
-        for (uint32_t i = 0; i < vp->len && i < 64; i++) argv[argc++] = vp->data[i];
+        for (uint32_t i = 0; i < vp->len && i < 64; i++) argv[argc++] = fl_vec_at(vp, i);
     } else { argv[argc++] = args; }
     char out[8192]; int op = 0, ai = 0;
     for (int i = 0; fmt[i] && op < (int)sizeof(out) - 128; i++) {
@@ -1771,7 +1778,7 @@ FLValue fl_merge(FLValue m1, FLValue m2) {
     if (m2.tag != FL_MAP) return m1;
     FLMap* mp = (FLMap*)m2.obj;
     for (uint32_t i = 0; i < mp->len; i++)
-        m1 = fl_map_set(m1, mp->entries[i].key, mp->entries[i].val);
+        m1 = fl_map_set(m1, fl_map_entry(mp, i)->key, fl_map_entry(mp, i)->val);
     return m1;
 }
 
@@ -1824,9 +1831,9 @@ FLValue fl_dissoc(FLValue m, FLValue key) {
     FLMap* src = (FLMap*)m.obj;
     FLValue result = fl_map_new();
     for (uint32_t i = 0; i < src->len; i++) {
-        FLValue k = src->entries[i].key;
+        FLValue k = fl_map_entry(src, i)->key;
         if (!fl_truthy(fl_eq(k, key)))
-            result = fl_map_set(result, k, src->entries[i].val);
+            result = fl_map_set(result, k, fl_map_entry(src, i)->val);
     }
     return result;
 }
@@ -1836,7 +1843,7 @@ FLValue fl_keys(FLValue m) {
     FLMap* src = (FLMap*)m.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < src->len; i++)
-        result = fl_vec_push(result, src->entries[i].key);
+        result = fl_vec_push(result, fl_map_entry(src, i)->key);
     return result;
 }
 
@@ -1845,7 +1852,7 @@ FLValue fl_vals(FLValue m) {
     FLMap* src = (FLMap*)m.obj;
     FLValue result = fl_vec_new();
     for (uint32_t i = 0; i < src->len; i++)
-        result = fl_vec_push(result, src->entries[i].val);
+        result = fl_vec_push(result, fl_map_entry(src, i)->val);
     return result;
 }
 
@@ -1857,7 +1864,7 @@ FLValue fl_select_keys(FLValue m, FLValue ks) {
     /* ks는 벡터 또는 리스트 */
     FLVector* kv = (FLVector*)ks.obj;
     for (uint32_t i = 0; i < kv->len; i++) {
-        FLValue k = kv->data[i];
+        FLValue k = fl_vec_at(kv, i);
         FLValue v = fl_map_get(m, k);
         if (v.tag != FL_NIL)
             result = fl_map_set(result, k, v);

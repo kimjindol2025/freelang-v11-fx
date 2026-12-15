@@ -1,0 +1,3 @@
+(require "model.fl" :as model)
+(defstruct User [name])
+(println (str (get (model/User 34) :age) ":" (get (User "Ada") :name)))

@@ -1,0 +1,1 @@
+(try (println "x") (catch [$e] (println "bad")))

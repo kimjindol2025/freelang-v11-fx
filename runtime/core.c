@@ -72,6 +72,7 @@ const char* fl_type_name(FLValue v) {
         case FL_VECTOR: return "array";
         case FL_MAP:    return "map";
         case FL_FN:     return "function";
+        case FL_RECORD: return "record";
         default:        return "unknown";
     }
 }
@@ -136,7 +137,7 @@ const char* fl_to_str(FLValue v, char* buf, size_t sz) {
             buf[pos++] = '[';
             for (uint32_t i = 0; i < vec->len && pos < (int)sz - 4; i++) {
                 if (i) { buf[pos++] = ','; buf[pos++] = ' '; }
-                pos = write_repr(vec->data[i], buf, pos, (int)sz);
+                pos = write_repr(fl_vec_at(vec, i), buf, pos, (int)sz);
             }
             if (pos < (int)sz - 1) buf[pos++] = ']';
             buf[pos] = '\0';
@@ -148,15 +149,24 @@ const char* fl_to_str(FLValue v, char* buf, size_t sz) {
             buf[pos++] = '{';
             for (uint32_t i = 0; i < mp->len && pos < (int)sz - 4; i++) {
                 if (i) { buf[pos++] = ','; buf[pos++] = ' '; }
-                pos = write_repr(mp->entries[i].key, buf, pos, (int)sz);
+                pos = write_repr(fl_map_entry(mp, i)->key, buf, pos, (int)sz);
                 if (pos < (int)sz - 3) { buf[pos++] = ':'; buf[pos++] = ' '; }
-                pos = write_repr(mp->entries[i].val, buf, pos, (int)sz);
+                pos = write_repr(fl_map_entry(mp, i)->val, buf, pos, (int)sz);
             }
             if (pos < (int)sz - 1) buf[pos++] = '}';
             buf[pos] = '\0';
             return buf;
         }
         case FL_FN: return "#<fn>";
+        case FL_RECORD: {
+            const FLRecord* record = (const FLRecord*)v.obj;
+            const FLVector* schema = (const FLVector*)record->schema.obj;
+            const FLString* name = (const FLString*)fl_vec_at(schema, 0).obj;
+            int pos = snprintf(buf, sz, "%s", name->data);
+            if (pos >= 0 && (size_t)pos + 4 < sz)
+                fl_to_str(record->values, buf + pos, sz - (size_t)pos);
+            return buf;
+        }
         default: return "";
     }
 }

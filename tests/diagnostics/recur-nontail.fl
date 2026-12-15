@@ -1,0 +1,2 @@
+(loop [$n 0]
+  (do (recur 1) $n))
