@@ -1,0 +1,6 @@
+(let [$a (try (loop [$i 0] (if (= $i 2) $i (recur (+ $i 1)))) (catch err -1))
+      $b (case 1 1 (loop [$i 0] (if (= $i 3) $i (recur (+ $i 1)))) -1)
+      $c (match 1 1 (loop [$i 0] (if (= $i 4) $i (recur (+ $i 1)))) _ -1)]
+  (if (and (= $a 2) (= $b 3) (= $c 4))
+    (println "recur-branch-boundaries=PASS")
+    (throw "recur inside a locally owned loop failed")))

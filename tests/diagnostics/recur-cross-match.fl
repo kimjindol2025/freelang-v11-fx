@@ -1,0 +1,2 @@
+(loop [$i 0]
+  (match $i 0 (recur 1) _ $i))

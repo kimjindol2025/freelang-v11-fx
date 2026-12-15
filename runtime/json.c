@@ -202,6 +202,7 @@ static void json_stringify_buf(FLValue v, JBuf* b) {
         FLString* s = (FLString*)v.obj;
         jbuf_ensure(b, s->len * 6 + 4);
         b->data[b->pos++] = '"';
+        static const char hex[] = "0123456789abcdef";
         for (uint32_t i = 0; i < s->len; i++) {
             char c = s->data[i];
             if      (c == '"')  { b->data[b->pos++]='\\'; b->data[b->pos++]='"';  }
@@ -209,6 +210,12 @@ static void json_stringify_buf(FLValue v, JBuf* b) {
             else if (c == '\n') { b->data[b->pos++]='\\'; b->data[b->pos++]='n';  }
             else if (c == '\t') { b->data[b->pos++]='\\'; b->data[b->pos++]='t';  }
             else if (c == '\r') { b->data[b->pos++]='\\'; b->data[b->pos++]='r';  }
+            else if ((unsigned char)c < 0x20) {
+                memcpy(b->data + b->pos, "\\u00", 4);
+                b->pos += 4;
+                b->data[b->pos++] = hex[(unsigned char)c >> 4];
+                b->data[b->pos++] = hex[(unsigned char)c & 15];
+            }
             else                { b->data[b->pos++] = c; }
         }
         b->data[b->pos++] = '"';
@@ -223,14 +230,17 @@ static void json_stringify_buf(FLValue v, JBuf* b) {
         }
         JCAT("]"); return;
     }
-    if (v.tag == FL_MAP) {
-        FLMap* m = (FLMap*)v.obj;
+    if (v.tag == FL_MAP || v.tag == FL_RECORD) {
+        const FLMap* map = v.tag == FL_MAP ? (const FLMap*)v.obj : NULL;
+        const FLRecord* record = v.tag == FL_RECORD ? (const FLRecord*)v.obj : NULL;
+        uint32_t len = map ? map->len : ((const FLVector*)record->values.obj)->len;
         JCAT("{");
-        for (uint32_t i = 0; i < m->len; i++) {
+        for (uint32_t i = 0; i < len; i++) {
+            FLMapEntry entry = map ? *fl_map_entry(map, i) : fl_record_entry(record, i);
             if (i) JCAT(",");
-            json_stringify_buf(fl_map_entry(m, i)->key, b);
+            json_stringify_buf(entry.key, b);
             JCAT(":");
-            json_stringify_buf(fl_map_entry(m, i)->val, b);
+            json_stringify_buf(entry.val, b);
         }
         JCAT("}"); return;
     }

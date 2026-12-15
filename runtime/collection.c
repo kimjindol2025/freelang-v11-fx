@@ -453,12 +453,16 @@ static bool record_field_valid(const FLVector* schema, uint32_t i, FLValue value
 }
 
 FLValue fl_record_make(FLValue schema, FLValue values) {
-    if (schema.tag != FL_VECTOR || values.tag != FL_VECTOR ||
-        ((const FLVector*)schema.obj)->len != 3) {
+    if (schema.tag != FL_VECTOR || values.tag != FL_VECTOR) {
         fl_arg_error("defstruct", "스키마와 필드 값 벡터가 필요합니다");
         return fl_nil();
     }
     const FLVector* spec = (const FLVector*)schema.obj;
+    if ((spec->len != 3 && spec->len != 4) ||
+        (spec->len == 4 && fl_vec_at(spec, 3).tag != FL_STRING)) {
+        fl_arg_error("defstruct", "잘못된 레코드 스키마입니다");
+        return fl_nil();
+    }
     FLValue names = fl_vec_at(spec, 1);
     FLValue types = fl_vec_at(spec, 2);
     const FLVector* args = (const FLVector*)values.obj;
@@ -508,6 +512,86 @@ FLValue record_set(FLValue value, FLValue field, FLValue replacement) {
     return record_value(record->schema, fl_vec_set(record->values, fl_int(i), replacement));
 }
 
+FLMapEntry fl_record_entry(const FLRecord* record, uint32_t i) {
+    const FLVector* spec = (const FLVector*)record->schema.obj;
+    const FLVector* names = (const FLVector*)fl_vec_at(spec, 1).obj;
+    const FLVector* values = (const FLVector*)record->values.obj;
+    return (FLMapEntry){fl_vec_at(names, i), fl_vec_at(values, i)};
+}
+
+FLValue fl_record_to_map(FLValue value) {
+    fl_expect_arg("record->map", 1, 'r', value);
+    const FLRecord* record = (const FLRecord*)value.obj;
+    uint32_t count = ((const FLVector*)record->values.obj)->len;
+    if (!count) return fl_map_new();
+    size_t bytes;
+    FLValue* pairs = __builtin_mul_overflow((size_t)count, 2 * sizeof(*pairs), &bytes)
+        ? NULL : malloc(bytes);
+    if (!pairs) {
+        fl_throw(fl_make_error("MemoryError", "record->map could not allocate field pairs"));
+        return fl_nil();
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+        FLMapEntry entry = fl_record_entry(record, i);
+        pairs[(size_t)i * 2] = entry.key;
+        pairs[(size_t)i * 2 + 1] = entry.val;
+    }
+    FLValue result = fl_map_from_pairs(pairs, count);
+    free(pairs);
+    return result;
+}
+
+typedef struct RecordComparePair {
+    const FLObject* left;
+    const FLObject* right;
+    const struct RecordComparePair* parent;
+} RecordComparePair;
+
+/* Aggregate field comparison is local to record equality. Keep the existing
+ * equality contract for standalone maps, vectors and scalar values. */
+static bool record_fields_equal(FLValue a, FLValue b, const RecordComparePair* ancestors) {
+    if (a.tag != b.tag ||
+        (a.tag != FL_RECORD && a.tag != FL_VECTOR && a.tag != FL_MAP))
+        return fl_truthy(fl_eq(a, b));
+
+    if (a.obj == b.obj) return true;
+    for (const RecordComparePair* p = ancestors; p; p = p->parent)
+        if (p->left == a.obj && p->right == b.obj) return true;
+    RecordComparePair pair = {a.obj, b.obj, ancestors};
+
+    if (a.tag == FL_RECORD) {
+        const FLRecord* left = (const FLRecord*)a.obj;
+        const FLRecord* right = (const FLRecord*)b.obj;
+        return record_fields_equal(left->schema, right->schema, &pair) &&
+               record_fields_equal(left->values, right->values, &pair);
+    }
+    if (a.tag == FL_VECTOR) {
+        const FLVector* left = (const FLVector*)a.obj;
+        const FLVector* right = (const FLVector*)b.obj;
+        if (left->len != right->len) return false;
+        for (uint32_t i = 0; i < left->len; ++i)
+            if (!record_fields_equal(fl_vec_at(left, i), fl_vec_at(right, i), &pair))
+                return false;
+        return true;
+    }
+
+    const FLMap* left = (const FLMap*)a.obj;
+    const FLMap* right = (const FLMap*)b.obj;
+    if (left->len != right->len) return false;
+    /* Compare entries in insertion order, including duplicate literal keys. */
+    for (uint32_t i = 0; i < left->len; ++i) {
+        const FLMapEntry* l = fl_map_entry(left, i);
+        const FLMapEntry* r = fl_map_entry(right, i);
+        if (!record_fields_equal(l->key, r->key, &pair) ||
+            !record_fields_equal(l->val, r->val, &pair)) return false;
+    }
+    return true;
+}
+
+bool fl_record_equal(FLValue a, FLValue b) {
+    return a.tag == FL_RECORD && b.tag == FL_RECORD && record_fields_equal(a, b, NULL);
+}
+
 /* ── S7: Closure ──
    클로저는 전역 핸들러로 등록될 수 있어 요청 수명보다 길게 생존.
    반드시 malloc 사용 (Arena 비사용).
@@ -522,7 +606,11 @@ FLValue fl_fn_new(FLValue (*call)(FLClosure*, int, FLValue*),
 }
 
 FLValue fl_fn_call(FLValue fn, int argc, FLValue* argv) {
-    if (fn.tag != FL_FN) { fputs("error: not a fn\n", stderr); exit(1); }
+    fl_expect_arg("call", 1, 'f', fn);
+    if (argc < 0 || (argc && !argv)) {
+        fl_arg_error("call", "invalid argument vector");
+        return fl_nil();
+    }
     FLClosure* cl = (FLClosure*)fn.obj;
     return cl->call(cl, argc, argv);
 }

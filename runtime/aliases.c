@@ -375,6 +375,7 @@ FLValue vec_min(FLValue vec) {
 FLValue atom(FLValue v)             { return fl_atom_new(v); }
 FLValue deref(FLValue a)            { return fl_deref(a); }  /* atom + future 모두 처리 */
 FLValue swap_bang(FLValue a, FLValue fn) {
+    fl_expect_arg("swap_bang", 1, 't', a);
     FLValue cur = fl_atom_deref(a);
     FLValue next = fl_fn_call(fn, 1, &cur);
     return fl_atom_reset(a, next);
@@ -750,14 +751,14 @@ FLValue fl_conj(FLValue coll, FLValue item) {
     return fl_vec_push(fl_vec_new(), item);
 }
 
-/* comp: 함수 합성 (comp f g) → (fn [x] (f (g x))) */
-/* comp은 고차함수라 FL 클로저로 래핑이 필요하나 C에서 단순 구현 */
-/* 현재는 2-인자 직접 호출만 지원 */
+static FLValue call_composition(FLClosure* self, int argc, FLValue* argv) {
+    FLValue value = fl_fn_call(self->env[1], argc, argv);
+    return fl_fn_call(self->env[0], 1, &value);
+}
+
 FLValue fl_comp(FLValue f, FLValue g) {
-    /* fl_comp(f, g) 자체는 잘 안 쓰임 — 대신 cgc가 직접 emit */
-    /* 여기서는 fl_fn_call로 compose 함수 반환은 불가, 대신 apply */
-    (void)f; (void)g;
-    return fl_nil();  /* TODO: closure 지원 시 개선 */
+    FLValue env[] = {fl_expect_arg("comp", 1, 'f', f), fl_expect_arg("comp", 2, 'f', g)};
+    return fl_fn_new(call_composition, 2, env);
 }
 
 /* map-vals: 맵의 모든 값에 fn 적용 */
@@ -1193,11 +1194,16 @@ FLValue fl_future_done(FLValue handle) {
    _unused: 예약 (cgc 디스패치용)
    반환: 각 함수의 결과를 담은 벡터 (완료 대기) */
 FLValue fl_run_parallel(FLValue fn_list, FLValue _unused) {
-    if (fn_list.tag != FL_VECTOR || !fn_list.obj) return fl_nil();
+    fl_expect_arg("run-parallel", 1, 'v', fn_list);
     FLVector* vec = (FLVector*)fn_list.obj;
     int n = vec->len;
 
     if (n == 0) return fl_vec_new();
+    for (int i = 0; i < n; ++i)
+        if (fl_vec_at(vec, (uint32_t)i).tag != FL_FN) {
+            fl_arg_error("run-parallel", "argument 1 must contain only functions");
+            return fl_nil();
+        }
 
     /* future 배열 생성 */
     FLValue* futures = malloc(n * sizeof(FLValue));

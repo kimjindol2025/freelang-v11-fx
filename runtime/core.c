@@ -261,6 +261,7 @@ FLValue fl_eq(FLValue a, FLValue b) {
         case FL_INT:    return fl_bool(a.i == b.i);
         case FL_FLOAT:  return fl_bool(a.f == b.f);
         case FL_BOOL:   return fl_bool(a.b == b.b);
+        case FL_RECORD: return fl_bool(fl_record_equal(a, b));
         case FL_STRING: {
             const char* sa = ((FLString*)a.obj)->data;
             const char* sb = ((FLString*)b.obj)->data;

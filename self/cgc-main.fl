@@ -1075,7 +1075,8 @@
    "not" ["fl_not" 1 ""]
    "atom" ["fl_atom_new" 1 ""]
    "deref" ["fl_deref" 1 ""]
-   "reset!" ["fl_atom_reset" 2 ""]
+   "reset!" ["fl_atom_reset" 2 "t*"]
+   "swap_bang" ["swap_bang" 2 "tf"]
    "num" ["num" 1 ""]
    "includes-item" ["fl_includes_item" 2 "v*"]
    "str-includes" ["fl_str_includes" 2 "ss"]
@@ -1243,19 +1244,19 @@
    "bit-shr" ["fl_bit_shr" 2 "ii"]
    "json-parse" ["fl_json_parse" 1 "s"]
    "json-stringify" ["fl_json_stringify" 1 ""]
-   "http-get" ["http_get" 1 ""]
-   "http-post" ["http_post" 2 ""]
-   "http-put" ["http_put" 2 ""]
-   "http-del" ["http_del" 1 ""]
-   "http-patch" ["http_patch" 2 ""]
-   "http-get-headers" ["http_get_h" 2 ""]
-   "http-post-headers" ["http_post_h" 3 ""]
-   "http-req" ["http_req" 4 ""]
-   "http-body" ["http_body" 1 ""]
-   "http-status" ["http_status" 1 ""]
-   "http-ok?" ["http_ok_p" 1 ""]
+   "http-get" ["http_get" 1 "s"]
+   "http-post" ["http_post" 2 "sb"]
+   "http-put" ["http_put" 2 "sb"]
+   "http-del" ["http_del" 1 "s"]
+   "http-patch" ["http_patch" 2 "sb"]
+   "http-get-headers" ["http_get_h" 2 "sd"]
+   "http-post-headers" ["http_post_h" 3 "sbd"]
+   "http-req" ["http_req" 4 "ssbd"]
+   "http-body" ["http_body" 1 "m"]
+   "http-status" ["http_status" 1 "m"]
+   "http-ok?" ["http_ok_p" 1 "m"]
    "sleep" ["fl_sleep_ms" 1 "n"]
-   "server-start" ["fl_http_start" 1 ""]
+   "server-start" ["fl_http_start" 1 "i"]
    "server-stop" ["fl_http_stop" 0 ""]
    "server-html" ["fl_resp_html" 1 ""]
    "server-json" ["fl_resp_json" 1 ""]
@@ -1263,10 +1264,49 @@
    "server-redirect" ["fl_resp_redirect" 1 ""]
    "server-html-cookie" ["fl_resp_html_cookie" 2 ""]
    "server-set-cookie" ["fl_resp_set_cookie" 3 ""]
-   "server-route" ["fl_http_route" 3 ""]
-   "db-open" ["fl_db_open" 1 ""]
-   "db-close" ["fl_db_close" 1 ""]
-   "db-query" ["fl_db_query" 3 ""]
+   "server-route" ["fl_http_route" 3 "ssh"]
+   "server_req_body" ["fxb_server_req_body" 1 "m"]
+   "db-open" ["fl_db_open" 1 "s"]
+   "db-close" ["fl_db_close" 1 "s"]
+   "db-query" ["fl_db_query" 3 "ssp"]
+   "server-get" ["server_get" 2 "sh"]
+   "server-post" ["server_post" 2 "sh"]
+   "db-exec" ["fl_db_exec" 3 "ssp"]
+   "fxb_sqlite_open" ["fxb_sqlite_open" 1 "s"]
+   "fxb_sqlite_close" ["fxb_sqlite_close" 1 "s"]
+   "fxb_sqlite_query" ["fxb_sqlite_query" 2 "ss"]
+   "fxb_sqlite_exec" ["fxb_sqlite_exec" 2 "ss"]
+   "fxb_sqlite_one" ["fxb_sqlite_one" 2 "ss"]
+   "fxb_sqlite_query_p" ["fxb_sqlite_query_p" 3 "ssp"]
+   "fxb_sqlite_exec_p" ["fxb_sqlite_exec_p" 3 "ssp"]
+   "fxb_sqlite_one_p" ["fxb_sqlite_one_p" 3 "ssp"]
+   "sqlite_open_v2" ["sqlite_open_v2" 1 "s"]
+   "sqlite_close_v2" ["sqlite_close_v2" 1 "s"]
+   "sqlite_query_v2" ["sqlite_query_v2" 2 "ss"]
+   "sqlite_exec_v2" ["sqlite_exec_v2" 2 "ss"]
+   "sqlite_one_v2" ["sqlite_one_v2" 2 "ss"]
+   "sqlite_query_p_v2" ["sqlite_query_p_v2" 3 "ssp"]
+   "sqlite_exec_p_v2" ["sqlite_exec_p_v2" 3 "ssp"]
+   "sqlite_open" ["fxb_sqlite_open" 1 "s"]
+   "sqlite_close" ["fxb_sqlite_close" 1 "s"]
+   "sqlite_query" ["fxb_sqlite_query" 2 "ss"]
+   "sqlite_exec" ["fxb_sqlite_exec" 2 "ss"]
+   "sqlite_one" ["fxb_sqlite_one" 2 "ss"]
+   "sqlite_query_p" ["fxb_sqlite_query_p" 3 "ssp"]
+   "sqlite_exec_p" ["fxb_sqlite_exec_p" 3 "ssp"]
+   "sqlite_one_p" ["fxb_sqlite_one_p" 3 "ssp"]
+   "mariadb_query" ["mariadb_query" 2 "ss"]
+   "mariadb_exec" ["mariadb_exec" 2 "ss"]
+   "mariadb_one" ["mariadb_one" 2 "ss"]
+   "mariadb_close" ["mariadb_close" 1 "s"]
+   "mariadb_query_p" ["mariadb_query_p" 3 "ssp"]
+   "mariadb_exec_p" ["mariadb_exec_p" 3 "ssp"]
+   "mariadb_one_p" ["mariadb_one_p" 3 "ssp"]
+   "comp" ["fl_comp" 2 "ff"]
+   "bit-or" ["fl_bit_or" 2 "ii"]
+   "_fl_file_modified" ["_fl_file_modified" 1 "s"]
+   "fl_record_make" ["fl_record_make" 2 "vv"]
+   "fl_run_parallel" ["fl_run_parallel" 2 "v*"]
    "cg-and" ["fl_and" 2 ""]
    "cg-or" ["fl_or" 2 ""]
    "auth-jwt-sign" ["fl_jwt_sign" 3 ""]
@@ -1294,6 +1334,7 @@
    "rest" ["fl_vec_rest" 1 "v"]
    "record-get" ["record_get" 2 "r*"]
    "record-set" ["record_set" 3 "r**"]
+   "record->map" ["fl_record_to_map" 1 "r"]
    "to-string" ["to_string" 1 ""]
    "index-of" ["index_of" 2 "v*"]
    "list?" ["list_p" 1 ""]
@@ -1301,6 +1342,16 @@
    "div" ["fl_div" 2 "nn"]
    "partition" ["fl_partition" 2 "iv"]
    "zip-map" ["fl_zip_map" 2 "vv"]})
+
+;; Direct FLValue C calls use the same signature as their public aliases.
+;; A typed entry takes precedence over an untyped compatibility alias.
+(define cgc-native-signatures
+  (reduce (fn [$index $entry]
+            (let [[$name (get $entry 0)] [$old (get $index $name)]]
+              (if (if (null? $old) true (= (get $old 2) ""))
+                (assoc $index $name $entry)
+                $index)))
+          {} (vals cgc-fixed-stdlib)))
 
 (defn cgc-fixed-args [$op $sig $args $i $acc]
   (if (>= $i (length $args)) $acc
@@ -1311,16 +1362,20 @@
                         ", '" $kind "', " $code ")"))]]
       (recur $op $sig $args (+ $i 1) (str $acc (if (= $i 0) "" ", ") $arg)))))
 
+(defn cgc-fixed-call [$op $entry $args]
+  (let [[$actual (length $args)] [$expected (get $entry 1)]]
+    (if (= $actual $expected)
+      (str (get $entry 0) "(" (cgc-fixed-args $op (get $entry 2) $args 0 "") ")")
+      (str "fl_arity_error(\"" (c-esc $op) "\", " $expected ", " $actual ")"))))
+
 (defn cgc-dispatch [$op $args]
   (let [[$entry (get cgc-fixed-stdlib $op)]]
     (if (null? $entry)
       (cgc-dispatch-special $op $args)
-      (let [[$actual (length $args)]
-            [$expected (get $entry 1)]]
-        (if (= $actual $expected)
-          (str (get $entry 0) "("
-               (cgc-fixed-args $op (get $entry 2) $args 0 "") ")")
-          (str "fl_arity_error(\"" (c-esc $op) "\", " $expected ", " $actual ")"))))))
+      (cgc-fixed-call $op $entry $args))))
+
+(defn cgc-range-arity-error [$op $min $max $actual]
+  (str "fl_arity_range_error(\"" (c-esc $op) "\", " $min ", " $max ", " $actual ")"))
 
 (defn cgc-dispatch-special [$op $args]
   (cond
@@ -1348,25 +1403,21 @@
   [(= $op "set!")   (cgc-set! $args)]
   [(= $op "while")  (cgc-while $args)]
   ;; S26: atom / deref / swap! / reset!
-  [(= $op "swap!")         (cgc-swap! $args)]
+  [(= $op "swap!")         (if (< (length $args) 2)
+                              (cgc-range-arity-error $op 2 -1 (length $args))
+                              (cgc-swap! $args))]
   ;; 타입 술어
   [(= $op "loop")   (cgc-loop $args)]
   [(= $op "recur")  (cgc-recur-error "recur에는 이를 소유하는 loop, for 또는 defn이 필요합니다" nil)]
-  ;; P1: 신규 C 구현 함수
-  [(= $op "comp")        (str "fl_comp(" (cgc-args $args) ", " (length $args) ")")]
   ;; S16: list vararg → fl_vec_from, _fl-map-set alias
   [(= $op "list")        (cgc-list $args)]
-  ;; N-11: 파일 ops — stub → 실제 구현
-  [(= $op "_fl_file_modified")(str "_fl_file_modified(" (cgc (get $args 0)) ")")]
-  ;; N-11: env / process — stub → 실제 구현
-  [(= $op "bit-or")  (str "fl_bit_or("  (cgc (get $args 0)) ", " (cgc (get $args 1)) ")")]
   ;; 병렬 실행
-  [(= $op "run-parallel")      (str "fl_run_parallel(" (cgc (get $args 0)) ", " (if (>= (length $args) 2) (cgc (get $args 1)) "fl_int(0)") ")")]
-  ;; N-05: HTTP 서버
-  [(= $op "server-get")         (str "fl_http_route(fl_str_val(\"GET\"), " (cgc (get $args 0)) ", " (cgc (get $args 1)) ")")]
-  [(= $op "server-post")        (str "fl_http_route(fl_str_val(\"POST\"), " (cgc (get $args 0)) ", " (cgc (get $args 1)) ")")]
-  ;; N-06: SQLite3 DB
-  [(= $op "db-exec")   (str "fl_db_exec("  (cgc (get $args 0)) ", " (cgc (get $args 1)) ", " (cgc (get $args 2)) ")")]
+  [(= $op "run-parallel")
+   (let [[$count (length $args)]]
+     (if (or (< $count 1) (> $count 2))
+       (cgc-range-arity-error $op 1 2 $count)
+       (str "fl_run_parallel(" (cgc-fixed-args $op "v*" $args 0 "")
+            (if (= $count 1) ", fl_int(0)" "") ")")))]
   ;; S19: fn lambda → static FLClosure 추출
   [(= $op "fn")      (cgc-fn $args)]
   [(= $op "lambda")  (cgc-fn $args)]
@@ -1387,8 +1438,8 @@
                    (cgc-do $body))]
      (str "(!fl_truthy(" $cond-c ") ? " $body-c " : fl_nil())"))]
   ;; for-each: 부작용 전용 반복, nil 반환
-  [(= $op "for-each")
-   (str "(fl_for_each(" (cgc (get $args 0)) ", " (cgc (get $args 1)) "), fl_nil())")]
+  [(or (= $op "for-each") (= $op "fl_for_each"))
+   (str "(" (cgc-fixed-call $op ["fl_for_each" 2 "fv"] $args) ", fl_nil())")]
   ;; 예외 처리
   [(= $op "throw") (str "(fl_throw(" (cgc (get $args 0)) "), fl_nil())")]
   ;; N-09: 암호화 / JWT / 비밀번호
@@ -1426,24 +1477,16 @@
 (defn cgc-swap! [$args]
   (let [[$atom-c  (cgc (get $args 0))]
         [$fn-node (get $args 1)]
-        [$extra   (slice $args 2 (length $args))]]
-    ;; fn 람다(클로저)가 전달된 경우 → swap_bang(atom, closure) 직접 호출
-    (let [[$is-lambda (and (= (get $fn-node :kind) "sexpr") (= (get $fn-node :op) "fn"))]]
-      (if $is-lambda
-        (str "swap_bang(" $atom-c ", " (cgc $fn-node) ")")
-        (let [[$deref (str "fl_atom_deref(" $atom-c ")")]
-              [$op    (get $fn-node :value)]
-              [$ec    (cgc-args $extra)]]
-          (let [[$rhs (cond
-                        [(= $op "+")      (str "fl_add(" $deref ", " $ec ")")]
-                        [(= $op "-")      (str "fl_sub(" $deref ", " $ec ")")]
-                        [(= $op "*")      (str "fl_mul(" $deref ", " $ec ")")]
-                        [(= $op "push")   (str "fl_vec_push(" $deref ", " $ec ")")]
-                        [(= $op "append") (str "fl_vec_push(" $deref ", " $ec ")")]
-                        [true             (str (c-name $op) "(" $deref
-                                          (if (= (length $extra) 0) "" (str ", " $ec)) ")")]
-                      )]]
-            (str "fl_atom_reset(" $atom-c ", " $rhs ")")))))))
+        [$extra   (slice $args 2 (length $args))]
+        [$cur {"kind" "raw-c" "code" "__fl_swap_value"}]
+        [$call-args (concat (list $cur) $extra)]
+        [$named (and (= (get $fn-node :kind) "literal") (= (get $fn-node :type) "symbol"))]
+        [$rhs (if $named
+                (cgc-dispatch (get $fn-node :value) $call-args)
+                (cgc-fncall (cgc $fn-node) $call-args))]]
+    (str "(__extension__ ({ FLValue __fl_swap_atom = fl_expect_arg(\"swap!\", 1, 't', "
+         $atom-c "); FLValue __fl_swap_value = fl_atom_deref(__fl_swap_atom); "
+         "fl_atom_reset(__fl_swap_atom, " $rhs "); }))")))
 
 ;; ── 컴파일 타임 경고 헬퍼 ────────────────────────────────────────────
 ;; W2: (get ...) 를 산술/문자열 ops에 nil 체크 없이 넘기면 경고
@@ -1474,14 +1517,14 @@
     [(= $op "rest")   (str "fl_vec_rest(" (cgc (get $args 0)) ")")]
     [true
      (let [[$cn (c-name $op)]
-           [$known-arity (get @defn-arity-atom $cn)]]
-       ;; W1: arity 불일치 경고
-       (if (and (not (null? $known-arity)) (not (= (length $args) $known-arity)))
-         (println (str "[FL Warn] arity: " $op " expects " $known-arity " args, got " (length $args)))
-         nil)
-       (if (includes-item @known-fncall-targets-atom $cn)
-         (cgc-fncall $cn $args)
-         (str $cn "(" (cgc-args $args) ")")))]))
+           [$known-arity (get @defn-arity-atom $cn)]
+           [$native (get cgc-native-signatures $op)]]
+       (cond
+         [(and (not (null? $known-arity)) (not (= (length $args) $known-arity)))
+          (str "fl_arity_error(\"" (c-esc $op) "\", " $known-arity ", " (length $args) ")")]
+         [(includes-item @known-fncall-targets-atom $cn) (cgc-fncall $cn $args)]
+         [(and (null? $known-arity) (not (null? $native))) (cgc-fixed-call $op $native $args)]
+         [true (str $cn "(" (cgc-args $args) ")")]))]))
 
 ;; ── S19/S20: fn lambda → static FLClosure 추출 (capture 지원) ──
 
@@ -1492,7 +1535,8 @@
         ;; $_ 파라미터 인덱스 고유화 (fn 람다 파라미터 중복 방지)
         [$name (if (= $raw "_") (str "__fl_ign_" $i) $raw)]]
     (cgc-fn-argv-decls $items (+ $i 1)
-      (str $acc "    FLValue " $name " __attribute__((unused)) = argv[" $i "];\n")))))
+      (str $acc "    FLValue " $name " __attribute__((unused)) = _argc > " $i
+           " ? argv[" $i "] : fl_nil();\n")))))
 
 ;; 파라미터 이름 목록 수집
 (defn cgc-fn-param-names [$items $i $acc]
@@ -1598,6 +1642,9 @@
         [$body-node (cgc-body-node $args 1)]
         [$lambda-has-recur (cgc-node-has-recur $body-node)]
         [$all-vars (cgc-collect-vars $body-node $param-names [])]
+        [$argc (length $param-names)]
+        [$unused-shorthand (and (= $argc 1) (= (get $param-names 0) "__pct__")
+                                (not (includes-item (cgc-collect-vars $body-node [] []) "__pct__")))]
         [$outer @outer-params-atom]
         [$caps (cgc-fn-caps-filter $all-vars $param-names $outer 0 [])]
         [$nenv (length $caps)]
@@ -1618,7 +1665,10 @@
     (swap! lambda-defs-atom append
       (str "static FLValue " $fn-name
            "(FLClosure* _self, int _argc, FLValue* argv) {\n"
-           "    (void)_self; (void)_argc;\n"
+           "    (void)_self;\n"
+           (if $unused-shorthand
+             "    if (_argc < 0 || _argc > 1) return fl_arity_range_error(\"#()\", 0, 1, _argc);\n"
+             (str "    if (_argc != " $argc ") return fl_arity_error(\"fn\", " $argc ", _argc);\n"))
            $env-decls
            $decls
            "    return " $body-c ";\n}"))
@@ -1697,7 +1747,8 @@
 ;; ── do ──
 
 (defn cgc-do [$args]
-  (str "(__extension__ ({ " (cgc-stmts $args 0 "") " }))"))
+  (if (= (length $args) 0) "fl_nil()"
+    (str "(__extension__ ({ " (cgc-stmts $args 0 "") " }))")))
 
 ;; ── let ──
 
@@ -2195,7 +2246,9 @@
       (swap! wrapper-defs-atom append
         (str "static FLValue __fl_wrap_" $name
              "(FLClosure* _s, int _ac, FLValue* argv) {\n"
-             "    (void)_s; (void)_ac;\n"
+             "    (void)_s;\n"
+             "    if (_ac != " (length $param-items) ") return fl_arity_error(\""
+             (c-esc $name) "\", " (length $param-items) ", _ac);\n"
              "    return " $name "(" $call-args ");\n}"))
       (let [[$func-def (if $has-recur
         ;; TCO 경로: goto 루프로 직접재귀 제거
@@ -2396,7 +2449,8 @@
   (str "(__extension__ ({ " (cgc (get $args 0)) " = " (cgc (get $args 1)) "; fl_nil(); }))"))
 
 (defn cgc-while [$args]
-  (str "(__extension__ ({ while (fl_truthy(" (cgc (get $args 0)) ")) { " (cgc (get $args 1)) "; } fl_nil(); }))"))
+  (str "(__extension__ ({ while (fl_truthy(" (cgc (get $args 0)) ")) { "
+       (cgc-stmts $args 1 "") "} fl_nil(); }))"))
 
 ;; loop 바인딩 [v1 i1 v2 i2 ...] 에서 변수명 배열 추출
 (defn loop-extract-vars [$items $i $acc]
@@ -2727,12 +2781,24 @@
       (ir-recur-owner (get $nodes $i) $owner)
       (recur $nodes (+ $i 1) $owner))))
 
+(defn ir-special-contract [$op $args $node]
+  (let [[$count (length $args)]]
+    (cond
+      [(and (= $op "if") (or (< $count 2) (> $count 3)))
+       (ir-err "if requires a condition, a then expression and an optional else expression" $node)]
+      [(and (includes-item ["while" "when" "unless" "for" "loop"] $op) (< $count 2))
+       (ir-err (str $op " requires a condition or bindings followed by a body") $node)]
+      [(and (includes-item ["set!" "define"] $op) (not (= $count 2)))
+       (ir-err (str $op " requires a target and one value") $node)]
+      [true true])))
+
 (defn ir-recur-owner [$node $owner]
   (if (null? $node) true
     (let [[$kind (get $node :kind)] [$op (get $node :op)]
           [$args (get $node :args)]]
       (cond
         [(= $kind "sexpr")
+         (if (not (ir-special-contract $op $args $node)) false
          (cond
            [(= $op "recur")
             (cond
@@ -2740,6 +2806,9 @@
                (cgc-recur-error "recur에는 이를 소유하는 loop, for 또는 defn이 필요합니다" (get $node :line))]
               [(= $owner "lambda")
                (cgc-recur-error "람다 자체 recur는 지원되지 않습니다. 람다 안에서 loop/recur를 사용하세요"
+                                (get $node :line))]
+              [(includes-item ["try" "case" "match"] $owner)
+               (cgc-recur-error (str $owner " 경계를 넘는 recur는 지원되지 않습니다. 블록 안에 loop를 선언하세요")
                                 (get $node :line))]
               [true (ir-recur-list $args 0 nil)])]
            [(= $op "loop")
@@ -2750,14 +2819,15 @@
                 (ir-recur-list $args 1 "for"))]
            [(= $op "defn") (ir-recur-list $args 2 "defn")]
            [(or (= $op "fn") (= $op "lambda")) (ir-recur-list $args 1 "lambda")]
-           [true (ir-recur-list $args 0 $owner)])]
+           [(or (= $op "case") (= $op "match")) (ir-recur-list $args 0 $op)]
+           [true (ir-recur-list $args 0 $owner)]))]
         [(or (= $kind "and") (= $kind "or")) (ir-recur-list $args 0 $owner)]
         [(= $kind "block") (ir-recur-list (get (get $node :fields) :items) 0 $owner)]
         [(= $kind "throw") (ir-recur-owner (get $node :expr) $owner)]
         [(= $kind "try")
-         (do (ir-recur-owner (get $node :body) $owner)
-             (ir-recur-owner (get $node :catch) $owner)
-             (ir-recur-owner (get $node :finally) $owner))]
+         (do (ir-recur-owner (get $node :body) "try")
+             (ir-recur-owner (get $node :catch) "try")
+             (ir-recur-owner (get $node :finally) "try"))]
         [true true]))))
 
 (defn ir-validate [$nodes]

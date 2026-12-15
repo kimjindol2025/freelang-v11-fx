@@ -1,0 +1,2 @@
+(loop [$i 0]
+  (try (recur (+ $i 1)) (catch err 0)))

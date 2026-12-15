@@ -101,13 +101,16 @@ typedef struct {
 
 typedef struct {
     FLObject base;
-    FLValue schema;  /* [type name, field names, field types] */
+    FLValue schema;  /* [type name, field names, field types, optional declaration ID] */
     FLValue values;
 } FLRecord;
 
 FLValue fl_record_make(FLValue schema, FLValue values);
 FLValue record_get(FLValue record, FLValue field);
 FLValue record_set(FLValue record, FLValue field, FLValue value);
+FLValue fl_record_to_map(FLValue record);
+FLMapEntry fl_record_entry(const FLRecord* record, uint32_t i);
+bool fl_record_equal(FLValue a, FLValue b);
 
 FLValue fl_vec_at(const FLVector* vec, uint32_t i);
 FLValue* fl_vec_items(const FLVector* vec);
@@ -124,6 +127,7 @@ const char* fl_type_name(FLValue v);
 /* 공통 표준 라이브러리 인자 오류: catch가 있으면 throw, 없으면 종료 */
 void    fl_arg_error(const char* function, const char* detail);
 FLValue fl_arity_error(const char* function, uint32_t expected, uint32_t actual);
+FLValue fl_arity_range_error(const char* function, uint32_t minimum, int maximum, uint32_t actual);
 FLValue fl_expect_arg(const char* function, uint32_t position, char kind, FLValue value);
 FLValue fl_join_strings(const char* function, FLValue vec, FLValue sep);
 FLValue fl_cgc_fail(void);

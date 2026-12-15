@@ -13,6 +13,7 @@ NAME = r"[A-Za-z_][A-Za-z0-9_?!-]*"
 QUALIFIED = re.compile(rf"({NAME})/({NAME})")
 TEMPLATE = re.compile(rf"(#\{{|\$\{{)(\$?{NAME}(?:/{NAME})?)\}}")
 CLOSE = {"(": ")", "#(": ")", "[": "]", "{": "}"}
+RECORD_FORMS = {"defstruct", "defrecord"}
 FIELD_TYPES = {"any", "int", "float", "number", "bool", "nil", "string",
                "vector", "map", "function", "record"}
 
@@ -85,8 +86,9 @@ def name_of(form):
 
 
 class Module:
-    def __init__(self, source, isolated, index):
+    def __init__(self, source, isolated, index, source_index):
         self.source = source
+        self.source_index = source_index
         self.namespace = None
         self.names = {}
         self.exports = {}
@@ -102,37 +104,40 @@ class Module:
         self.isolated = isolated or self.namespace is not None
         declared = set()
         for form in source.forms:
-            if form.head not in {"defn", "define", "defstruct"} or len(form.children) < 2:
+            is_record = form.head in RECORD_FORMS
+            if not is_record and form.head not in {"defn", "define"}:
+                continue
+            if len(form.children) < 2:
                 continue
             name = name_of(form.children[1])
             if name.startswith(("__fx_module_", "__fx_record_")):
                 source.fail(form, f"컴파일러 예약 이름 {name}")
-            if name in declared and (self.isolated or form.head == "defstruct" or name in self.records):
+            if name in declared and (self.isolated or is_record or name in self.records):
                 source.fail(form, f"중복된 선언 {name}")
             declared.add(name)
-            if self.isolated or form.head == "defstruct":
+            if self.isolated or is_record:
                 if not re.fullmatch(NAME, name):
                     source.fail(form, f"잘못된 선언 이름 {name}")
             if self.isolated:
                 # Encode each byte so that CGC's C-name mangling cannot merge
                 # names such as a-b and a_b.
                 self.names[name] = f"__fx_module_{index}_{name.encode().hex()}"
-            if form.head == "defstruct":
+            if is_record:
                 self.records[name] = self.read_fields(form)
         self.declared = declared
         for form in source.forms:
             if form.head == "export":
-                if not self.isolated or len(form.children) < 2:
-                    source.fail(form, "모듈의 (export 이름 ...) 선언이 필요합니다")
+                if len(form.children) < 2:
+                    source.fail(form, "(export 이름 ...) 선언이 필요합니다")
                 for item in form.children[1:]:
                     name = name_of(item)
-                    if name not in self.names:
+                    if name not in declared:
                         source.fail(item, f"선언되지 않은 내보내기 {name}")
-                    self.exports[name] = self.names[name]
+                    self.exports[name] = self.names.get(name, name)
 
     def read_fields(self, form):
         if len(form.children) != 3 or form.children[2].text != "[":
-            self.source.fail(form, "(defstruct 이름 [필드 ...]) 형식이 필요합니다")
+            self.source.fail(form, f"({form.head} 이름 [필드 ...]) 형식이 필요합니다")
         fields = {}
         for field in form.children[2].children:
             name, kind = field.text, "any"
@@ -152,7 +157,8 @@ class Module:
         field_names = " ".join(map(json.dumps, fields))
         field_types = " ".join(map(json.dumps, fields.values()))
         params = " ".join(f"$__fx_record_field_{i}" for i in range(len(fields)))
-        schema = f'["{name}" [{field_names}] [{field_types}]]'
+        identity = f"{self.source_index}:{name}"
+        schema = f'["{name}" [{field_names}] [{field_types}] "{identity}"]'
         return f"(defn {constructor} [{params}] (fl_record_make {schema} [{params}]))"
 
     def check_constructor(self, form, local):
@@ -196,7 +202,7 @@ class Module:
         if form.text not in CLOSE:
             return self.resolve(form.text, form, local)
         items = form.children
-        if form.head in {"ns", "require", "import", "export", "load", "defstruct"}:
+        if form.head in {"ns", "require", "import", "export", "load"} | RECORD_FORMS:
             source.fail(form, f"{form.head} 선언은 최상위에서만 사용할 수 있습니다")
         self.check_constructor(form, local)
         if form.head in {"defn", "fn", "lambda"} and len(items) > 1:
@@ -263,6 +269,7 @@ class Frontend:
     def __init__(self):
         self.active = set()
         self.modules = {}
+        self.source_indices = {}
         self.loaded = set()
         self.unscoped_names = set()
 
@@ -283,7 +290,10 @@ class Frontend:
         if not isolated and path in self.loaded:
             return None, ""
         source = Source(path)
-        module = Module(source, isolated, len(self.modules))
+        # Use canonical paths only to recognize repeated visits. The emitted
+        # identity is the deterministic source ordinal in this compilation.
+        source_index = self.source_indices.setdefault(path, len(self.source_indices))
+        module = Module(source, isolated, len(self.modules), source_index)
         if module.isolated:
             self.modules[path] = module
         else:
@@ -308,9 +318,9 @@ class Frontend:
         def render(form):
             if form.head in {"ns", "export", "require", "import"}:
                 return "\n" * source.text.count("\n", form.start, form.end)
-            if form.head == "defstruct":
+            if form.head in RECORD_FORMS:
                 if len(form.children) < 2:
-                    source.fail(form, "defstruct에 이름이 필요합니다")
+                    source.fail(form, f"{form.head}에 이름이 필요합니다")
                 return module.record_definition(form)
             if form.head == "load":
                 if module.isolated:

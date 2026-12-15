@@ -1,0 +1,10 @@
+(load "./legacy-model.fl")
+(import "legacy-model.fl" :as imported)
+
+(let [$legacy (LegacyPerson "Ada" 30)
+      $from-module (imported/LegacyPerson "Ada" 30)]
+  (if (and (= $legacy $from-module)
+           (= (get (assoc {} $legacy 42) $from-module) 42)
+           (!= $legacy (imported/LegacyPerson "Ada" 31)))
+    (println "record-load-import=PASS")
+    (throw "load and import assigned different identities to one declaration")))

@@ -121,6 +121,22 @@ CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
 있으며, 오류 맵의 `:type`과 `:message`로 구분합니다. 가변 인자 특수
 형식과 직접 호출하는 C 확장은 각자의 시그니처를 따릅니다.
 
+- 고정 네이티브 함수와 등록된 C 이름은 같은 검사 경로를 사용합니다.
+  예를 들어 `sqlite_open`, `sqlite_exec`, `sqlite_one_p`는 SQLite의
+  FX 별칭입니다. DB 핸들과 SQL은 문자열이며, 파라미터는 벡터 또는
+  `nil`입니다. 정상적으로 일치하는 행이 없으면 `sqlite_one`은 `nil`을 반환합니다.
+  등록되지 않은 C 확장은 C 헤더의 시그니처와 빌드 환경을 따릅니다.
+  스칼라·포인터·C 가변 인자가 있는 `fl_str_n` 같은 내부 함수는
+  직접 FX 호출 계약에 포함되지 않습니다. 문자열 연결에는 `str`을 사용합니다.
+- 명시적 `fn`과 `defn`은 선언한 인자 개수만 받습니다. `%`를 쓰지 않는
+  `#(...)`는 인자 0개 또는 1개로 호출할 수 있습니다. `swap!`은 atom과
+  함수가 필요하며, 현재 값에 추가 인자를 이어 붙여 그 함수를 호출합니다.
+  `comp`는 함수 두 개, `run-parallel`은 함수 벡터와 선택적인 예약 인자를 받습니다.
+  작업 스레드에서 발생한 예외의 호출자 전달은 지원하지 않습니다.
+- `if`는 조건과 참 분기, 선택적인 거짓 분기를 받습니다.
+  `while`·`when`·`unless`에는 조건과 하나 이상의 본문 식이 필요하며,
+  `loop`·`for`에는 바인딩과 본문이 필요합니다. 잘못된 형식은 컴파일
+  오류입니다. `(do)`는 유효하며 `nil`을 반환합니다.
 - `(get {} :missing)`, 범위를 벗어난 유효한 정수 인덱스, `(first [])`는
   `nil`입니다. `(get nil :key)`나 `(get [1] "0")`는 `TypeError`입니다.
   `str-index-of`는 유효한 문자열에서 검색어가 없으면 `-1`을 반환합니다.
@@ -137,8 +153,10 @@ CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
 현재 원소에 대한 본문을 새 반복 변수 값으로 다시 실행합니다. 람다
 자체에 대한 `recur`는 컴파일 오류이며, 람다 안의 명시적 `loop`나
 `for`는 독립적인 반복 경계를 만듭니다.
+`try`·`case`·`match` 경계를 넘는 `recur`도 컴파일 오류입니다.
+경계 안쪽에서 선언한 `loop`의 `recur`는 허용됩니다.
 
-### 모듈과 구조체 (네이티브 FX)
+### 모듈과 레코드 (네이티브 FX)
 
 `fx build`, `fx run`, `fx check` 및 `fl-build.sh`는 모듈과 구조체를
 일반 FX 코드로 변환한 후 CGC에 전달합니다.
@@ -146,7 +164,7 @@ CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
 ```clojure
 ;; model.fl
 (ns model)
-(defstruct User [[name string] [age int]])
+(defrecord User [name age])
 (export User)
 
 ;; main.fl
@@ -162,8 +180,9 @@ CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
   `(alias/function ...)`, 전역 값은 `$alias/value` 형식입니다.
   `export`로 공개한 이름만 가져올 수 있으며, 같은 파일은 한 번 초기화됩니다.
   기존 `load`는 레거시 파일의 공용 스코프 인라인을 계속 지원합니다.
-- `(defstruct User [name age])`의 필드는 모든 값을 받으며, `[age int]`처럼
-  타입을 지정할 수 있습니다. 지원 타입은 `any`, `int`, `float`, `number`,
+- `(defrecord User [name age])`와 기존 `defstruct`는 같은 불변 레코드를 생성합니다.
+  필드는 기본적으로 모든 값을 받으며, 기존 `[age int]` 형태로 런타임
+  타입 검사를 지정할 수 있습니다. 지원 타입은 `any`, `int`, `float`, `number`,
   `bool`, `nil`, `string`, `vector`, `map`, `function`, `record`입니다.
   생성자의 인자 순서는 필드 선언 순서입니다. 생성자를 직접 호출할 때는
   컴파일 전에 인자 개수를 확인합니다.
@@ -171,3 +190,10 @@ CGC_BIN=/tmp/fx-cgc ./fx run tests/stdlib-errors.fl
   `record-get`과 `record-set`은 구조체 전용입니다.
   미정의 필드는 `FieldError`, 필드나 대상의 타입 불일치는 `TypeError`를 발생시킵니다.
   갱신은 새 구조체를 반환합니다.
+- `(record->map value)`는 선언 순서대로 필드를 담은 일반 Map을 반환합니다.
+  `json-stringify`는 같은 필드를 JSON 객체로 직렬화하며, 역직렬화한 결과는
+  일반 Map입니다. `=`는 선언과 필드 값이 같은 레코드를 동등하게 취급합니다.
+  다른 파일에서 선언된 동명 레코드는 구분합니다. 필드 안의 벡터와 Map은
+  원소와 삽입 순서를 재귀적으로 비교하며, 일반 벡터와 Map의 `=` 규칙은 그대로입니다.
+  타입 ID는 현재 컴파일 단위에서 선언 파일의 순서와 이름으로 정합니다.
+  같은 파일을 레거시 `load`와 `import` 양쪽에서 사용해도 선언의 ID는 같습니다.

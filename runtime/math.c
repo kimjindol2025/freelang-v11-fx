@@ -34,6 +34,7 @@ FLValue type_of(FLValue v) {
         case FL_STRING: return fl_str_val("string");
         case FL_VECTOR: return fl_str_val("array");
         case FL_MAP:    return fl_str_val("map");
+        case FL_RECORD: return fl_str_val("record");
         case FL_FN:     return fl_str_val("function");
         default:        return fl_str_val("unknown");
     }

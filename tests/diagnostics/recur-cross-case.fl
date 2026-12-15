@@ -1,0 +1,2 @@
+(defn retry [$i]
+  (case $i 0 (recur 1) $i))

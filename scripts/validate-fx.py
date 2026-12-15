@@ -134,7 +134,8 @@ def validate(path: str) -> int:
     # Inspect actual call heads. A nested loop resets the enclosing
     # lambda/defn boundary, and #(...) provides its own lambda boundary.
     frames: list[tuple[str, str | None, bool]] = []
-    owners = {"loop", "for", "defn", "fn", "lambda"}
+    barriers = {"try", "case", "match"}
+    owners = {"loop", "for", "defn", "fn", "lambda"} | barriers
     for i, (value, tok_line, tok_col) in enumerate(tokens):
         if value in OPENERS:
             if frames and frames[-1][:2] == ("(", None):
@@ -153,6 +154,10 @@ def validate(path: str) -> int:
                 elif owner in {"fn", "lambda"}:
                     error(path, tok_line, tok_col,
                           "람다 자체 recur는 지원되지 않습니다. 람다 안에서 loop/recur를 사용하세요")
+                    failures += 1
+                elif owner in barriers:
+                    error(path, tok_line, tok_col,
+                          f"{owner} 경계를 넘는 recur는 지원되지 않습니다. 블록 안에 loop를 선언하세요")
                     failures += 1
             frames[-1] = ("(", value, frames[-1][2])
 

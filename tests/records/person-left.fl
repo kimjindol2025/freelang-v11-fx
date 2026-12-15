@@ -1,0 +1,3 @@
+(ns left)
+(defrecord Person [name age])
+(export Person)

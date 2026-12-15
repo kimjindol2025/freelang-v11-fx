@@ -21,19 +21,34 @@ FLValue throw;
 /* hash_map shim: old cgc-bin generates fl_fn_call(hash_map, n, kv) for (hash-map ...) */
 FLValue hash_map;
 
-/* arity 별 디스패치 래퍼 */
-static FLValue w_sqlite_open   (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_open(a[0]);}
-static FLValue w_sqlite_query  (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_query(a[0],a[1]);}
-static FLValue w_sqlite_exec   (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_exec(a[0],a[1]);}
-static FLValue w_sqlite_one    (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_one(a[0],a[1]);}
-static FLValue w_sqlite_query_p(FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_query_p(a[0],a[1],a[2]);}
-static FLValue w_sqlite_exec_p (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_exec_p(a[0],a[1],a[2]);}
-static FLValue w_sqlite_one_p  (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_one_p(a[0],a[1],a[2]);}
-static FLValue w_sqlite_close  (FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_sqlite_close(a[0]);}
-static FLValue w_server_req_body(FLClosure* s,int ac,FLValue* a){(void)s;(void)ac;return fxb_server_req_body(a[0]);}
-static FLValue w_throw (FLClosure* s,int ac,FLValue* a){(void)s; fl_throw(ac>0?a[0]:fl_nil()); return fl_nil();}
+/* Validate before indexing argv, including calls from older seed compilers. */
+#define SHIM_ARG(i, kind) fl_expect_arg(name, (i) + 1, (kind), args[i])
+#define SHIM(public_name, count, expression) \
+    static FLValue w_##public_name(FLClosure* closure, int argc, FLValue* args) { \
+        (void)closure; \
+        const char* name = #public_name; \
+        if (argc != (count)) return fl_arity_error(name, count, argc); \
+        return (expression); \
+    }
+SHIM(sqlite_open, 1, fxb_sqlite_open(SHIM_ARG(0, 's')))
+SHIM(sqlite_query, 2, fxb_sqlite_query(SHIM_ARG(0, 's'), SHIM_ARG(1, 's')))
+SHIM(sqlite_exec, 2, fxb_sqlite_exec(SHIM_ARG(0, 's'), SHIM_ARG(1, 's')))
+SHIM(sqlite_one, 2, fxb_sqlite_one(SHIM_ARG(0, 's'), SHIM_ARG(1, 's')))
+SHIM(sqlite_query_p, 3, fxb_sqlite_query_p(SHIM_ARG(0, 's'), SHIM_ARG(1, 's'), SHIM_ARG(2, 'p')))
+SHIM(sqlite_exec_p, 3, fxb_sqlite_exec_p(SHIM_ARG(0, 's'), SHIM_ARG(1, 's'), SHIM_ARG(2, 'p')))
+SHIM(sqlite_one_p, 3, fxb_sqlite_one_p(SHIM_ARG(0, 's'), SHIM_ARG(1, 's'), SHIM_ARG(2, 'p')))
+SHIM(sqlite_close, 1, fxb_sqlite_close(SHIM_ARG(0, 's')))
+SHIM(server_req_body, 1, fxb_server_req_body(SHIM_ARG(0, 'm')))
+SHIM(throw, 1, (fl_throw(args[0]), fl_nil()))
+#undef SHIM
+#undef SHIM_ARG
+
 static FLValue w_hash_map(FLClosure* s,int ac,FLValue* a){
     (void)s;
+    if (ac < 0 || ac % 2) {
+        fl_throw(fl_make_error("ArityError", "hash-map requires complete key/value pairs"));
+        return fl_nil();
+    }
     FLValue m = fl_map_new();
     for (int i = 0; i+1 < ac; i+=2) m = fl_map_set(m, a[i], a[i+1]);
     return m;
